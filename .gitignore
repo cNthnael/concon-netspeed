@@ -1,0 +1,9 @@
+# Build outputs
+ConCon.exe
+Netspeed.exe
+*.pdb
+
+# Local user settings & temp files
+settings.ini
+*.log
+.concon_write_probe_*

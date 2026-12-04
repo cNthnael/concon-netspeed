@@ -1,0 +1,363 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Net.NetworkInformation;
+using System.Text;
+using System.Threading;
+using ConCon.Core;
+using ConCon.Rendering;
+using ConCon.UI.Themes;
+
+namespace ConCon.Diagnostics
+{
+    internal static class SelfTestRunner
+    {
+        public static int Run(string logPath)
+        {
+            List<string> lines = new List<string>();
+            bool allPassed = true;
+
+            allPassed &= Check("FormatSpeed Fixed Units", delegate
+            {
+                AssertEqual("0.0 KB/s", NetworkMonitor.FormatSpeed(0, SpeedUnit.KBps));
+                AssertEqual("0.5 KB/s", NetworkMonitor.FormatSpeed(512, SpeedUnit.KBps));
+                AssertEqual("5120 KB/s", NetworkMonitor.FormatSpeed(1024.0 * 1024.0 * 5.0, SpeedUnit.KBps));
+
+                AssertEqual("0.00 MB/s", NetworkMonitor.FormatSpeed(0, SpeedUnit.MBps));
+                AssertEqual("0.50 MB/s", NetworkMonitor.FormatSpeed(512.0 * 1024.0, SpeedUnit.MBps));
+                AssertEqual("125.4 MB/s", NetworkMonitor.FormatSpeed(1024.0 * 1024.0 * 125.4, SpeedUnit.MBps));
+
+                AssertEqual("0.0 Kbps", NetworkMonitor.FormatSpeed(0, SpeedUnit.Kbps));
+                AssertEqual("1.0 Kbps", NetworkMonitor.FormatSpeed(125, SpeedUnit.Kbps));
+                AssertEqual("10000 Kbps", NetworkMonitor.FormatSpeed(125000.0 * 10.0, SpeedUnit.Kbps));
+
+                AssertEqual("0.00 Mbps", NetworkMonitor.FormatSpeed(0, SpeedUnit.Mbps));
+                AssertEqual("0.10 Mbps", NetworkMonitor.FormatSpeed(12500, SpeedUnit.Mbps));
+                AssertEqual("150.0 Mbps", NetworkMonitor.FormatSpeed(125000.0 * 150.0, SpeedUnit.Mbps));
+            }, lines);
+
+            List<AdapterInfo> adapters = null;
+            allPassed &= Check("GetVisibleAdapters", delegate
+            {
+                adapters = NetworkMonitor.GetVisibleAdapters();
+                if (adapters == null || adapters.Count == 0)
+                {
+                    throw new InvalidOperationException("No visible adapters returned.");
+                }
+
+                for (int i = 0; i < adapters.Count; i++)
+                {
+                    AdapterInfo a = adapters[i];
+                    if (a.InterfaceType == NetworkInterfaceType.Loopback)
+                    {
+                        throw new InvalidOperationException("Loopback leaked into visible adapters: " + a.Name);
+                    }
+                    if (!string.IsNullOrEmpty(a.Description) &&
+                        a.Description.IndexOf("Wi-Fi Direct Virtual Adapter", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        throw new InvalidOperationException("Hidden virtual adapter leaked: " + a.Name);
+                    }
+                    lines.Add(string.Format("  Adapter: {0} [{1}] ({2}) Id={3}",
+                        a.Name,
+                        a.IsUp ? "Up" : "Down",
+                        a.Description,
+                        a.Id));
+                }
+            }, lines);
+
+            allPassed &= Check("Sample & Adapter Switch", delegate
+            {
+                NetworkMonitor monitor = new NetworkMonitor();
+                monitor.Sample(AppConfig.AutoAdapterId);
+                Thread.Sleep(300);
+                SpeedSample s2 = monitor.Sample(AppConfig.AutoAdapterId);
+
+                if (s2.UploadBytesPerSec < 0 || s2.DownloadBytesPerSec < 0)
+                {
+                    throw new InvalidOperationException("Negative speed reported.");
+                }
+
+                lines.Add(string.Format("  Auto sample: {0} connected={1} up={2} down={3}",
+                    s2.AdapterName,
+                    s2.IsConnected,
+                    NetworkMonitor.FormatSpeed(s2.UploadBytesPerSec, SpeedUnit.KBps),
+                    NetworkMonitor.FormatSpeed(s2.DownloadBytesPerSec, SpeedUnit.KBps)));
+
+                if (adapters != null && adapters.Count > 0)
+                {
+                    SpeedSample s3 = monitor.Sample(adapters[0].Id);
+                    if (s3.UploadBytesPerSec < 0 || s3.DownloadBytesPerSec < 0)
+                    {
+                        throw new InvalidOperationException("Negative speed on explicit adapter.");
+                    }
+                }
+            }, lines);
+
+            allPassed &= Check("AppConfig Round-Trip", delegate
+            {
+                string tempFile = Path.Combine(Path.GetTempPath(), "concon_test_" + Guid.NewGuid().ToString("N") + ".ini");
+                try
+                {
+                    SpeedUnit[] units = new SpeedUnit[]
+                    {
+                        SpeedUnit.KBps,
+                        SpeedUnit.MBps,
+                        SpeedUnit.Kbps,
+                        SpeedUnit.Mbps
+                    };
+
+                    for (int i = 0; i < units.Length; i++)
+                    {
+                        AppConfig cfg = new AppConfig();
+                        if (cfg.ScalePercent != AppConfig.DefaultScalePercent || cfg.ScalePercent != 50)
+                        {
+                            throw new InvalidOperationException("Default ScalePercent should be 50.");
+                        }
+                        if (cfg.Theme != ThemeMode.Pixel)
+                        {
+                            throw new InvalidOperationException("Default Theme should be Pixel.");
+                        }
+
+                        cfg.ScalePercent = 10;
+                        if (cfg.ScalePercent != 50)
+                        {
+                            throw new InvalidOperationException("ScalePercent did not clamp lower bound to 50.");
+                        }
+                        cfg.ScalePercent = 200;
+                        if (cfg.ScalePercent != 100)
+                        {
+                            throw new InvalidOperationException("ScalePercent did not clamp upper bound to 100.");
+                        }
+
+                        ThemeMode expectedTheme = (i % 2 == 0) ? ThemeMode.Classic : ThemeMode.Pixel;
+                        cfg.AdapterId = "{TEST-ADAPTER-ID}";
+                        cfg.Unit = units[i];
+                        cfg.RefreshMs = 500;
+                        cfg.ScalePercent = 75;
+                        cfg.Theme = expectedTheme;
+
+                        if (!cfg.SaveTo(tempFile))
+                        {
+                            throw new InvalidOperationException("SaveTo failed.");
+                        }
+
+                        AppConfig loaded = AppConfig.LoadFrom(tempFile);
+                        AssertEqual("{TEST-ADAPTER-ID}", loaded.AdapterId);
+                        if (loaded.Unit != units[i])
+                        {
+                            throw new InvalidOperationException("Unit did not round-trip: " + units[i]);
+                        }
+                        if (loaded.RefreshMs != 500)
+                        {
+                            throw new InvalidOperationException("RefreshMs did not round-trip.");
+                        }
+                        if (loaded.ScalePercent != 75)
+                        {
+                            throw new InvalidOperationException("ScalePercent did not round-trip.");
+                        }
+                        if (loaded.Theme != expectedTheme)
+                        {
+                            throw new InvalidOperationException("Theme did not round-trip: " + expectedTheme);
+                        }
+                    }
+                }
+                finally
+                {
+                    if (File.Exists(tempFile))
+                    {
+                        File.Delete(tempFile);
+                    }
+                }
+            }, lines);
+
+            allPassed &= Check("ChibiPixelArt & Menu Render", delegate
+            {
+                bool[] themes = new bool[] { false, true };
+                int[] scales = new int[] { 2, 3 };
+                for (int ti = 0; ti < themes.Length; ti++)
+                {
+                    bool isLight = themes[ti];
+                    ChibiPalette palette = ChibiPalette.ForTheme(isLight);
+                    for (int si = 0; si < scales.Length; si++)
+                    {
+                        int px = scales[si];
+                        using (Bitmap bmp = new Bitmap(160, 80, PixelFormat.Format32bppArgb))
+                        using (Graphics g = Graphics.FromImage(bmp))
+                        {
+                            g.Clear(Color.Transparent);
+                            ChibiPixelArt.DrawMascot(g, 4, 4, px, palette);
+                            ChibiPixelArt.DrawHeart(g, 60, 4, px, palette.AccentPink, palette.MascotHighlight);
+                            ChibiPixelArt.DrawStatusGem(g, 90, 4, px, palette.DownGreen, false);
+                            ChibiPixelArt.DrawStatusGem(g, 110, 4, px, palette.MutedText, true);
+                            ChibiPixelArt.DrawExitCross(g, 130, 4, px, palette.UpRed);
+                            ChibiPixelArt.DrawTinyUpDownArrows(g, 60, 30, px, palette.UpRed, palette.DownGreen);
+
+                            AssertHasOpaquePixels(bmp, "ChibiPixelArt");
+                        }
+
+                        using (Region region = ChibiPixelArt.CreateSteppedRegion(180, 120, px))
+                        {
+                            if (region == null)
+                            {
+                                throw new InvalidOperationException("CreateSteppedRegion returned null.");
+                            }
+                        }
+                    }
+                }
+            }, lines);
+
+            allPassed &= Check("EmbeddedFonts & Font Render", delegate
+            {
+                if (!EmbeddedFonts.IsCustomPixelFontLoaded)
+                {
+                    throw new InvalidOperationException("VT323 embedded font failed to load.");
+                }
+                if (!EmbeddedFonts.IsCustomClassicFontLoaded)
+                {
+                    throw new InvalidOperationException("IBM Plex Mono embedded font failed to load.");
+                }
+
+                lines.Add(string.Format("  Loaded fonts: Pixel={0}, Classic={1}",
+                    EmbeddedFonts.PixelFamilyName,
+                    EmbeddedFonts.ClassicFamilyName));
+
+                int[] pcts = new int[] { 50, 75, 100 };
+                ThemeMode[] modes = new ThemeMode[] { ThemeMode.Pixel, ThemeMode.Classic };
+                for (int mi = 0; mi < modes.Length; mi++)
+                {
+                    IWidgetTheme theme = ThemeFactory.GetTheme(modes[mi]);
+                    for (int pi = 0; pi < pcts.Length; pi++)
+                    {
+                        AppConfig cfg = new AppConfig();
+                        cfg.Theme = modes[mi];
+                        cfg.Unit = SpeedUnit.Mbps;
+                        cfg.ScalePercent = pcts[pi];
+
+                        ReadoutMetrics metrics = theme.MeasureReadout(40, 1.0f, cfg, "0.14 Mbps", "0.72 Mbps");
+                        if (metrics.WidgetWidth <= 0 || metrics.WidgetHeight <= 0 || metrics.WidgetHeight > 40)
+                        {
+                            throw new InvalidOperationException(string.Format(
+                                "Out-of-bounds metrics {0}x{1} for {2} at {3}%",
+                                metrics.WidgetWidth,
+                                metrics.WidgetHeight,
+                                modes[mi],
+                                pcts[pi]));
+                        }
+
+                        using (Bitmap bmp = new Bitmap(metrics.WidgetWidth, metrics.WidgetHeight, PixelFormat.Format32bppArgb))
+                        using (Graphics g = Graphics.FromImage(bmp))
+                        {
+                            g.Clear(Color.Transparent);
+                            theme.DrawReadout(
+                                g,
+                                new Size(metrics.WidgetWidth, metrics.WidgetHeight),
+                                metrics,
+                                false,
+                                1.0f,
+                                cfg,
+                                "0.14 Mbps",
+                                "0.72 Mbps");
+                            AssertHasOpaquePixels(bmp, modes[mi] + " at " + pcts[pi] + "%");
+                        }
+                    }
+                }
+            }, lines);
+
+            allPassed &= Check("Theme Polymorphism", delegate
+            {
+                ThemeMode[] modes = new ThemeMode[] { ThemeMode.Classic, ThemeMode.Pixel };
+                for (int i = 0; i < modes.Length; i++)
+                {
+                    AppConfig cfg = new AppConfig();
+                    cfg.Theme = modes[i];
+                    cfg.Unit = SpeedUnit.Mbps;
+                    cfg.ScalePercent = 75;
+
+                    IWidgetTheme theme = ThemeFactory.GetTheme(modes[i]);
+                    if (theme.Mode != modes[i])
+                    {
+                        throw new InvalidOperationException("ThemeFactory returned wrong mode.");
+                    }
+
+                    ReadoutMetrics metrics = theme.MeasureReadout(40, 1.0f, cfg, "0.14 Mbps", "0.72 Mbps");
+                    if (metrics.WidgetWidth <= 0 || metrics.WidgetHeight <= 0)
+                    {
+                        throw new InvalidOperationException("Invalid metrics for theme " + modes[i]);
+                    }
+
+                    using (Bitmap bmp = new Bitmap(metrics.WidgetWidth, metrics.WidgetHeight, PixelFormat.Format32bppArgb))
+                    using (Graphics g = Graphics.FromImage(bmp))
+                    {
+                        g.Clear(Color.Transparent);
+                        theme.DrawReadout(
+                            g,
+                            new Size(metrics.WidgetWidth, metrics.WidgetHeight),
+                            metrics,
+                            false,
+                            1.0f,
+                            cfg,
+                            "0.14 Mbps",
+                            "0.72 Mbps");
+                        AssertHasOpaquePixels(bmp, "Theme " + modes[i]);
+                    }
+                }
+            }, lines);
+
+            string output = string.Join(Environment.NewLine, lines.ToArray());
+            Console.WriteLine(output);
+
+            if (!string.IsNullOrEmpty(logPath))
+            {
+                try
+                {
+                    File.WriteAllText(logPath, output + Environment.NewLine, Encoding.UTF8);
+                }
+                catch
+                {
+                }
+            }
+
+            return allPassed ? 0 : 1;
+        }
+
+        private static void AssertHasOpaquePixels(Bitmap bmp, string context)
+        {
+            for (int y = 0; y < bmp.Height; y++)
+            {
+                for (int x = 0; x < bmp.Width; x++)
+                {
+                    if (bmp.GetPixel(x, y).A > 0)
+                    {
+                        return;
+                    }
+                }
+            }
+            throw new InvalidOperationException(context + " rendered zero opaque pixels.");
+        }
+
+        private static bool Check(string name, Action action, List<string> lines)
+        {
+            try
+            {
+                action();
+                lines.Add("PASS: " + name);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                lines.Add("FAIL: " + name + " -> " + ex.Message);
+                return false;
+            }
+        }
+
+        private static void AssertEqual(string expected, string actual)
+        {
+            if (!string.Equals(expected, actual, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(string.Format("Expected '{0}', got '{1}'.", expected, actual));
+            }
+        }
+    }
+}
