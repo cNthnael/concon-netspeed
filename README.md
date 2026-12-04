@@ -11,6 +11,11 @@ Minimal Windows 10 taskbar network speed monitor placed directly to the left of 
 - Optional `Start with Windows` toggle (per-user registry Run entry, no administrator rights needed).
 - Saves preferences in `settings.ini` beside `ConCon.exe` (or `%LocalAppData%\ConCon\settings.ini` if the app folder is read-only).
 
+## Download & Install
+1. Download the latest `ConCon-<version>.zip` from the **Releases** page on GitHub.
+2. Extract the zip anywhere (keep `assets/fonts/` in the same folder as `ConCon.exe`).
+3. Double-click `ConCon.exe` (if Windows SmartScreen prompts on the first run of an unsigned executable, choose **More info -> Run anyway**).
+
 ## Usage
 Run `ConCon.exe`.
 
@@ -22,11 +27,24 @@ Click or right-click the speed readout on the taskbar to:
 - Toggle `Start with Windows`
 - Exit
 
-## Building from Source
+## Building & Packaging from Source
 Requires Windows with .NET Framework 4.x (built into Windows 10/11):
 
 ```powershell
 .\build.ps1
+```
+
+To build, run `--self-test`, and produce a portable release zip (`dist/ConCon-<version>.zip` + `dist/SHA256SUMS.txt`):
+
+```powershell
+.\scripts\package.ps1 -Version v1.0.0
+```
+
+Pushing a version tag (`v*`) automatically builds and publishes a GitHub Release via `.github/workflows/release.yml`:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 ## Project Structure

@@ -1,0 +1,45 @@
+name: Release ConCon
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build, test, and package portable zip
+        shell: powershell
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $ver = $env:GITHUB_REF_NAME
+          } else {
+            $ver = "dev-" + $env:GITHUB_SHA.Substring(0, 7)
+          }
+          "RELEASE_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1 -Version $ver
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ConCon-${{ env.RELEASE_VERSION }}
+          path: |
+            dist\ConCon-*.zip
+            dist\SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: powershell
+        run: |
+          $tag = $env:RELEASE_VERSION
+          gh release create "$tag" "dist\ConCon-$tag.zip" "dist\SHA256SUMS.txt" --title "ConCon $tag" --generate-notes
