@@ -40,7 +40,7 @@ namespace ConCon.UI.Controls
             using (SolidBrush titleBrush = new SolidBrush(_palette.Text))
             using (SolidBrush subBrush = new SolidBrush(_palette.MutedText))
             using (SolidBrush dotBrush = new SolidBrush(_palette.DotSeparator))
-            using (Font titleFont = EmbeddedFonts.CreatePixelFont(15.0f * _dpiScale, FontStyle.Regular))
+            using (Font titleFont = EmbeddedFonts.CreatePixelFont(12.5f * _dpiScale, FontStyle.Regular))
             using (Font subFont = new Font("Consolas", 7.5f, FontStyle.Regular))
             using (StringFormat fmt = new StringFormat(StringFormatFlags.NoWrap))
             {

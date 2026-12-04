@@ -2,21 +2,19 @@ using System;
 using System.Drawing;
 using System.Drawing.Text;
 using System.IO;
-using System.Reflection;
-using System.Runtime.InteropServices;
 
 namespace ConCon.Rendering
 {
     internal static class EmbeddedFonts
     {
-        private const string PixelFontResource = "ConCon.Assets.VT323-Regular.ttf";
-        private const string ClassicFontResource = "ConCon.Assets.IBMPlexMono-Regular.ttf";
+        private const string PixelFontRelativePath = @"assets\fonts\DotGothic16-Regular.ttf";
+        private const string ClassicFontRelativePath = @"assets\fonts\IBMPlexMono-Regular.ttf";
 
         private static readonly PrivateFontCollection PixelCollection = new PrivateFontCollection();
         private static readonly PrivateFontCollection ClassicCollection = new PrivateFontCollection();
 
-        private static readonly FontFamily _pixelFamily = LoadFamily(PixelCollection, PixelFontResource);
-        private static readonly FontFamily _classicFamily = LoadFamily(ClassicCollection, ClassicFontResource);
+        private static readonly FontFamily _pixelFamily = LoadFamily(PixelCollection, PixelFontRelativePath);
+        private static readonly FontFamily _classicFamily = LoadFamily(ClassicCollection, ClassicFontRelativePath);
 
         public static bool IsCustomPixelFontLoaded
         {
@@ -52,44 +50,20 @@ namespace ConCon.Rendering
             return new Font(fam, Math.Max(6.0f, sizePx), resolved, GraphicsUnit.Pixel);
         }
 
-        private static FontFamily LoadFamily(PrivateFontCollection collection, string resourceName)
+        private static FontFamily LoadFamily(PrivateFontCollection collection, string relativePath)
         {
             try
             {
-                Assembly asm = Assembly.GetExecutingAssembly();
-                using (Stream stream = asm.GetManifestResourceStream(resourceName))
+                string fullPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, relativePath);
+                if (!File.Exists(fullPath))
                 {
-                    if (stream == null)
-                    {
-                        return null;
-                    }
+                    return null;
+                }
 
-                    byte[] data = new byte[stream.Length];
-                    int offset = 0;
-                    while (offset < data.Length)
-                    {
-                        int read = stream.Read(data, offset, data.Length - offset);
-                        if (read <= 0)
-                        {
-                            break;
-                        }
-                        offset += read;
-                    }
-
-                    if (offset <= 0)
-                    {
-                        return null;
-                    }
-
-                    // Keep native buffer alive for the lifetime of the static PrivateFontCollection.
-                    IntPtr ptr = Marshal.AllocCoTaskMem(offset);
-                    Marshal.Copy(data, 0, ptr, offset);
-                    collection.AddMemoryFont(ptr, offset);
-
-                    if (collection.Families.Length > 0)
-                    {
-                        return collection.Families[0];
-                    }
+                collection.AddFontFile(fullPath);
+                if (collection.Families.Length > 0)
+                {
+                    return collection.Families[0];
                 }
             }
             catch

@@ -15,9 +15,9 @@ if (-not (Test-Path $iconPath)) {
     & (Join-Path $root "scripts\generate-icon.ps1")
 }
 
-$vt323Path = Join-Path $root "assets\fonts\VT323-Regular.ttf"
+$dotGothicPath = Join-Path $root "assets\fonts\DotGothic16-Regular.ttf"
 $plexPath = Join-Path $root "assets\fonts\IBMPlexMono-Regular.ttf"
-if (-not (Test-Path $vt323Path) -or -not (Test-Path $plexPath)) {
+if (-not (Test-Path $dotGothicPath) -or -not (Test-Path $plexPath)) {
     & (Join-Path $root "scripts\fetch-fonts.ps1")
 }
 
@@ -33,8 +33,6 @@ $args = @(
     "/optimize+",
     "/platform:anycpu",
     "/win32icon:$iconPath",
-    "/resource:$vt323Path,ConCon.Assets.VT323-Regular.ttf",
-    "/resource:$plexPath,ConCon.Assets.IBMPlexMono-Regular.ttf",
     "/out:$outExe",
     "/r:System.dll",
     "/r:System.Drawing.dll",

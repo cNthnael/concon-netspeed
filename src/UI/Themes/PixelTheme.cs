@@ -48,7 +48,7 @@ namespace ConCon.UI.Themes
         {
             float t = (config.ScalePercent - AppConfig.MinScalePercent) /
                       (float)(AppConfig.MaxScalePercent - AppConfig.MinScalePercent);
-            float fontSizePx = Math.Min(barThickness * 0.475f, (12.0f + 7.0f * t) * dpiScale);
+            float fontSizePx = Math.Min(barThickness * 0.335f, (9.5f + 4.0f * t) * dpiScale);
             string sampleText = ReadoutTextRenderer.GetSampleTextForUnit(config.Unit);
 
             ReadoutMetrics m = new ReadoutMetrics();
@@ -59,7 +59,7 @@ namespace ConCon.UI.Themes
                 int w;
                 int h;
                 int lh;
-                ReadoutTextRenderer.Measure(font, dpiScale, barThickness, sampleText, upText, downText, 1, out w, out h, out lh);
+                ReadoutTextRenderer.Measure(font, dpiScale, barThickness, sampleText, upText, downText, 0, out w, out h, out lh);
                 m.WidgetWidth = w;
                 m.WidgetHeight = h;
                 m.LineHeight = lh;
@@ -89,12 +89,9 @@ namespace ConCon.UI.Themes
             Color downArrowColor = isLightTaskbar
                 ? Color.FromArgb(0xFF, 0x16, 0xA3, 0x4A)
                 : Color.FromArgb(0xFF, 0x4A, 0xDE, 0x80);
-            Color shadowColor = isLightTaskbar
-                ? Color.FromArgb(0x38, 0x00, 0x00, 0x00)
-                : Color.FromArgb(0xB8, 0x08, 0x08, 0x12);
 
             int lineHeight = Math.Max(1, metrics != null ? metrics.LineHeight : 14);
-            float fontSizePx = (metrics != null && metrics.FontSizePx > 0) ? metrics.FontSizePx : 12.0f;
+            float fontSizePx = (metrics != null && metrics.FontSizePx > 0) ? metrics.FontSizePx : 10.0f;
 
             using (Font font = EmbeddedFonts.CreatePixelFont(fontSizePx, FontStyle.Regular))
             {
@@ -109,8 +106,8 @@ namespace ConCon.UI.Themes
                     textColor,
                     upArrowColor,
                     downArrowColor,
-                    shadowColor,
-                    1);
+                    Color.Empty,
+                    0);
             }
         }
 

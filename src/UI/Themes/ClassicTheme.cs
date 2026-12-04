@@ -59,9 +59,12 @@ namespace ConCon.UI.Themes
             Color textColor = isLightTaskbar
                 ? Color.FromArgb(0xE8, 0x00, 0x00, 0x00)
                 : Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF);
-            Color arrowColor = isLightTaskbar
-                ? Color.FromArgb(0x99, 0x00, 0x00, 0x00)
-                : Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF);
+            Color upArrowColor = isLightTaskbar
+                ? Color.FromArgb(0xFF, 0xD9, 0x2B, 0x3A)
+                : Color.FromArgb(0xFF, 0xFF, 0x5C, 0x6C);
+            Color downArrowColor = isLightTaskbar
+                ? Color.FromArgb(0xFF, 0x16, 0xA3, 0x4A)
+                : Color.FromArgb(0xFF, 0x4A, 0xDE, 0x80);
 
             int lineHeight = Math.Max(1, metrics != null ? metrics.LineHeight : 13);
             float fontSizePx = (metrics != null && metrics.FontSizePx > 0) ? metrics.FontSizePx : 9.0f;
@@ -77,8 +80,8 @@ namespace ConCon.UI.Themes
                     upText,
                     downText,
                     textColor,
-                    arrowColor,
-                    arrowColor,
+                    upArrowColor,
+                    downArrowColor,
                     Color.Empty,
                     0);
             }

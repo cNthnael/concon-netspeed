@@ -8,12 +8,12 @@ if (-not (Test-Path $fontsDir)) {
 
 $files = @(
     @{
-        Name = "VT323-Regular.ttf"
-        Url  = "https://raw.githubusercontent.com/google/fonts/main/ofl/vt323/VT323-Regular.ttf"
+        Name = "DotGothic16-Regular.ttf"
+        Url  = "https://raw.githubusercontent.com/google/fonts/main/ofl/dotgothic16/DotGothic16-Regular.ttf"
     },
     @{
-        Name = "VT323-OFL.txt"
-        Url  = "https://raw.githubusercontent.com/google/fonts/main/ofl/vt323/OFL.txt"
+        Name = "DotGothic16-OFL.txt"
+        Url  = "https://raw.githubusercontent.com/google/fonts/main/ofl/dotgothic16/OFL.txt"
     },
     @{
         Name = "IBMPlexMono-Regular.ttf"

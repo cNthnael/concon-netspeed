@@ -212,7 +212,7 @@ namespace ConCon.Diagnostics
             {
                 if (!EmbeddedFonts.IsCustomPixelFontLoaded)
                 {
-                    throw new InvalidOperationException("VT323 embedded font failed to load.");
+                    throw new InvalidOperationException("DotGothic16 embedded font failed to load.");
                 }
                 if (!EmbeddedFonts.IsCustomClassicFontLoaded)
                 {

@@ -42,16 +42,17 @@ namespace ConCon.Rendering
         {
             using (Bitmap tmp = new Bitmap(1, 1, PixelFormat.Format32bppPArgb))
             using (Graphics g = Graphics.FromImage(tmp))
+            using (StringFormat fmt = new StringFormat(StringFormatFlags.NoWrap))
             {
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                SizeF sSample = g.MeasureString(sampleText, font, 1000, StringFormat.GenericTypographic);
-                SizeF sUp = g.MeasureString(upText, font, 1000, StringFormat.GenericTypographic);
-                SizeF sDown = g.MeasureString(downText, font, 1000, StringFormat.GenericTypographic);
-                SizeF sArrow = g.MeasureString(ArrowUp, font, 100, StringFormat.GenericTypographic);
+                SizeF sSample = g.MeasureString(sampleText, font, 1000, fmt);
+                SizeF sUp = g.MeasureString(upText, font, 1000, fmt);
+                SizeF sDown = g.MeasureString(downText, font, 1000, fmt);
+                SizeF sArrow = g.MeasureString(ArrowUp, font, 100, fmt);
 
                 float valWidth = Math.Max(sSample.Width, Math.Max(sUp.Width, sDown.Width));
-                int padX = (int)Math.Ceiling(5 * dpiScale);
-                int colGap = (int)Math.Ceiling(4 * dpiScale);
+                int padX = (int)Math.Ceiling(4 * dpiScale);
+                int colGap = (int)Math.Ceiling(2 * dpiScale);
 
                 width = (int)Math.Ceiling(sArrow.Width + colGap + valWidth + padX * 2) + extraShadowPx;
                 lineHeight = Math.Max(1, (int)Math.Ceiling(font.GetHeight(g)));
