@@ -27,6 +27,8 @@ namespace ConCon.UI
         private string _currentAdapterName = "Auto";
         private string _lastToolTipText = string.Empty;
         private MenuSession _activeMenuSession;
+        private TrayMascotOverlay _mascotOverlay;
+        private DateTime _aliveUntilUtc = DateTime.MinValue;
 
         public TaskbarWidgetForm(
             AppConfig config,
@@ -328,11 +330,30 @@ namespace ConCon.UI
             }
         }
 
+        public void WakeMascot(Action onPetted)
+        {
+            _aliveUntilUtc = DateTime.UtcNow.AddSeconds(20);
+            if (_mascotOverlay != null && !_mascotOverlay.IsDisposed)
+            {
+                _mascotOverlay.TriggerBark();
+                return;
+            }
+
+            _mascotOverlay = new TrayMascotOverlay(_isLightTheme, _lastDpiScale, onPetted, OnMascotClosed);
+            _mascotOverlay.ShowAnchoredTo(this);
+        }
+
+        private void OnMascotClosed()
+        {
+            _mascotOverlay = null;
+        }
+
         private void ShowContextMenu()
         {
             DisposeActiveMenu();
 
             float dpiScale = _lastDpiScale > 0 ? _lastDpiScale : 1.0f;
+            bool liveMascot = DateTime.UtcNow <= _aliveUntilUtc;
             _activeMenuSession = ContextMenuBuilder.Build(
                 _config,
                 _isLightTheme,
@@ -340,7 +361,8 @@ namespace ConCon.UI
                 _currentAdapterName,
                 _onConfigChanged,
                 OnScalePreview,
-                _onExitRequested);
+                _onExitRequested,
+                liveMascot);
 
             ContextMenuBuilder.ShowAtWidget(_activeMenuSession, this, _watcher.Handle);
         }
@@ -365,6 +387,12 @@ namespace ConCon.UI
             if (disposing)
             {
                 DisposeActiveMenu();
+                if (_mascotOverlay != null && !_mascotOverlay.IsDisposed)
+                {
+                    _mascotOverlay.Close();
+                    _mascotOverlay.Dispose();
+                    _mascotOverlay = null;
+                }
                 if (_toolTip != null)
                 {
                     _toolTip.Dispose();

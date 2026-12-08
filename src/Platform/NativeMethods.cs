@@ -10,6 +10,7 @@ namespace ConCon.Platform
         public const int WS_CLIPSIBLINGS = 0x04000000;
         public const int WS_VISIBLE = 0x10000000;
 
+        public const int WS_EX_TOPMOST = 0x00000008;
         public const int WS_EX_LAYERED = 0x00080000;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
         public const int WS_EX_NOACTIVATE = 0x08000000;
@@ -18,6 +19,7 @@ namespace ConCon.Platform
         public const int GWL_EXSTYLE = -20;
 
         public static readonly IntPtr HWND_TOP = IntPtr.Zero;
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;

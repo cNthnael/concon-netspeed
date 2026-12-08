@@ -13,6 +13,10 @@ namespace ConCon.UI.Controls
         private readonly string _adapterName;
         private readonly int _px;
         private readonly float _dpiScale;
+        private bool _liveMode;
+        private Timer _animTimer;
+        private int _elapsedMs;
+        private MascotPose _pose = MascotPose.Neutral;
 
         public ChibiMenuHeaderControl(bool isLightTheme, float dpiScale, string adapterName, int minWidth)
         {
@@ -27,6 +31,45 @@ namespace ConCon.UI.Controls
             int h = Math.Max((int)Math.Round(34 * _dpiScale), ChibiPixelArt.MascotHeight(_px) + 10);
             int w = Math.Max(minWidth, (int)Math.Round(188 * _dpiScale));
             Size = new Size(w, h);
+        }
+
+        public void EnableLiveMode()
+        {
+            if (_liveMode || IsDisposed)
+            {
+                return;
+            }
+
+            _liveMode = true;
+            _elapsedMs = 0;
+            _animTimer = new Timer();
+            _animTimer.Interval = 100;
+            _animTimer.Tick += OnAnimTick;
+            _animTimer.Start();
+        }
+
+        private void OnAnimTick(object sender, EventArgs e)
+        {
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+
+            _elapsedMs += 100;
+            int padX = (int)Math.Round(6 * _dpiScale);
+            int mascotW = ChibiPixelArt.MascotWidth(_px);
+            int mascotH = ChibiPixelArt.MascotHeight(_px);
+            int mascotY = Math.Max(_px * 2, (Height - mascotH - _px) / 2);
+
+            Point center = PointToScreen(new Point(padX + mascotW / 2, mascotY + mascotH / 2));
+            MascotPose nextPose = MascotPose.ComputeAlivePose(_elapsedMs, 0, center, Control.MousePosition);
+            nextPose.HeadBobY = 0;
+            nextPose.ShowHeart = false;
+            if (!nextPose.SameAs(_pose))
+            {
+                _pose = nextPose;
+                Invalidate();
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -50,9 +93,9 @@ namespace ConCon.UI.Controls
                 int padX = (int)Math.Round(6 * _dpiScale);
                 int mascotW = ChibiPixelArt.MascotWidth(_px);
                 int mascotH = ChibiPixelArt.MascotHeight(_px);
-                int mascotY = Math.Max(1, (Height - mascotH - _px) / 2);
+                int mascotY = Math.Max(_liveMode ? (_px * 2) : 1, (Height - mascotH - _px) / 2);
 
-                ChibiPixelArt.DrawMascot(g, padX, mascotY, _px, _palette);
+                ChibiPixelArt.DrawMascot(g, padX, mascotY, _px, _palette, _pose);
 
                 int arrowsW = 11 * _px;
                 int arrowsX = Width - padX - arrowsW;
@@ -77,6 +120,17 @@ namespace ConCon.UI.Controls
                     g.FillRectangle(dotBrush, dx, dotY, _px, _px);
                 }
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _animTimer != null)
+            {
+                _animTimer.Stop();
+                _animTimer.Dispose();
+                _animTimer = null;
+            }
+            base.Dispose(disposing);
         }
     }
 }

@@ -4,6 +4,104 @@ using System.Drawing.Drawing2D;
 
 namespace ConCon.Rendering
 {
+    internal struct MascotPose
+    {
+        public int EyeOffsetX;
+        public int EyeOffsetY;
+        public bool Blink;
+        public int TongueLevel;
+        public int LeftEarShift;
+        public int RightEarShift;
+        public int HeadBobY;
+        public bool ShowHeart;
+
+        public static MascotPose Neutral
+        {
+            get { return new MascotPose(); }
+        }
+
+        public bool SameAs(MascotPose other)
+        {
+            return EyeOffsetX == other.EyeOffsetX &&
+                   EyeOffsetY == other.EyeOffsetY &&
+                   Blink == other.Blink &&
+                   TongueLevel == other.TongueLevel &&
+                   LeftEarShift == other.LeftEarShift &&
+                   RightEarShift == other.RightEarShift &&
+                   HeadBobY == other.HeadBobY &&
+                   ShowHeart == other.ShowHeart;
+        }
+
+        public static MascotPose ComputeAlivePose(
+            int elapsedMs,
+            int barkRemainingMs,
+            Point mascotScreenCenter,
+            Point cursorScreenPos)
+        {
+            MascotPose pose = new MascotPose();
+
+            int dx = cursorScreenPos.X - mascotScreenCenter.X;
+            int dy = cursorScreenPos.Y - mascotScreenCenter.Y;
+            if (dx < -24)
+            {
+                pose.EyeOffsetX = -1;
+            }
+            else if (dx > 24)
+            {
+                pose.EyeOffsetX = 1;
+            }
+
+            if (dy < -24)
+            {
+                pose.EyeOffsetY = -1;
+            }
+            else if (dy > 24)
+            {
+                pose.EyeOffsetY = 1;
+            }
+
+            if (barkRemainingMs > 0)
+            {
+                pose.HeadBobY = ((barkRemainingMs / 160) % 2 == 0) ? -1 : 0;
+                pose.TongueLevel = 2;
+                pose.LeftEarShift = -1;
+                pose.RightEarShift = -1;
+                pose.ShowHeart = true;
+                pose.Blink = false;
+                return pose;
+            }
+
+            int blinkPhase = elapsedMs % 3200;
+            pose.Blink = (blinkPhase >= 2950 && blinkPhase < 3100);
+            pose.TongueLevel = ((elapsedMs / 220) % 2 == 0) ? 2 : 1;
+
+            int leftCycle = elapsedMs % 1900;
+            int leftPerkCycle = elapsedMs % 4100;
+            if (leftCycle < 200)
+            {
+                pose.LeftEarShift = 1;
+            }
+            else if (leftPerkCycle >= 3850)
+            {
+                pose.LeftEarShift = -1;
+            }
+
+            int rightCycle = (elapsedMs + 700) % 2300;
+            int rightPerkCycle = (elapsedMs + 1100) % 4700;
+            if (rightCycle < 200)
+            {
+                pose.RightEarShift = 1;
+            }
+            else if (rightPerkCycle >= 4450)
+            {
+                pose.RightEarShift = -1;
+            }
+
+            pose.ShowHeart = (elapsedMs < 1500);
+            return pose;
+        }
+    }
+
     internal sealed class ChibiPalette
     {
         public Color Background;
@@ -161,10 +259,17 @@ namespace ConCon.Rendering
 
         public static void DrawMascot(Graphics g, int x, int y, int px, ChibiPalette palette)
         {
+            DrawMascot(g, x, y, px, palette, MascotPose.Neutral);
+        }
+
+        public static void DrawMascot(Graphics g, int x, int y, int px, ChibiPalette palette, MascotPose pose)
+        {
             SmoothingMode prevSmooth = g.SmoothingMode;
             PixelOffsetMode prevOffset = g.PixelOffsetMode;
             g.SmoothingMode = SmoothingMode.None;
             g.PixelOffsetMode = PixelOffsetMode.None;
+
+            int bobY = y + Clamp(pose.HeadBobY, -1, 1) * px;
 
             try
             {
@@ -173,40 +278,71 @@ namespace ConCon.Rendering
                 using (SolidBrush pinkBrush = new SolidBrush(palette.MascotEarPink))
                 using (SolidBrush eyeBrush = new SolidBrush(palette.MascotEye))
                 using (SolidBrush hiBrush = new SolidBrush(palette.MascotHighlight))
+                using (SolidBrush tongueBrush = new SolidBrush(palette.AccentPink))
                 {
-                    for (int r = 0; r < MascotRows.Length; r++)
+                    // Draw ears (rows 0..2) with independent perk/flick offsets
+                    DrawEarSection(g, x, bobY, px, 0, 5, Clamp(pose.LeftEarShift, -1, 1), -1, outlineBrush, faceBrush, pinkBrush);
+                    DrawEarSection(g, x, bobY, px, 10, 15, Clamp(pose.RightEarShift, -1, 1), 1, outlineBrush, faceBrush, pinkBrush);
+
+                    // Draw head base (rows 3..11), replacing default static E/H cells with W for dynamic eyes
+                    for (int r = 3; r < MascotRows.Length; r++)
                     {
                         string row = MascotRows[r];
                         for (int c = 0; c < row.Length; c++)
                         {
                             char ch = row[c];
-                            Brush brush = null;
-                            if (ch == 'O' || ch == 'M')
+                            if (ch == 'E' || ch == 'H')
                             {
-                                brush = outlineBrush;
-                            }
-                            else if (ch == 'W')
-                            {
-                                brush = faceBrush;
-                            }
-                            else if (ch == 'P')
-                            {
-                                brush = pinkBrush;
-                            }
-                            else if (ch == 'E')
-                            {
-                                brush = eyeBrush;
-                            }
-                            else if (ch == 'H')
-                            {
-                                brush = hiBrush;
+                                ch = 'W';
                             }
 
+                            Brush brush = ResolveMascotBrush(ch, outlineBrush, faceBrush, pinkBrush);
                             if (brush != null)
                             {
-                                g.FillRectangle(brush, x + c * px, y + r * px, px, px);
+                                g.FillRectangle(brush, x + c * px, bobY + r * px, px, px);
                             }
                         }
+                    }
+
+                    // Dynamic eyes following cursor or blinking
+                    int eyeRow = 6 + Clamp(pose.EyeOffsetY, -1, 1);
+                    int leftCol = 4 + Clamp(pose.EyeOffsetX, -1, 1);
+                    int rightCol = 10 + Clamp(pose.EyeOffsetX, -1, 1);
+                    if (eyeRow >= 7 && leftCol < 4)
+                    {
+                        leftCol = 4;
+                    }
+                    if (eyeRow >= 7 && rightCol > 10)
+                    {
+                        rightCol = 10;
+                    }
+
+                    if (pose.Blink)
+                    {
+                        g.FillRectangle(eyeBrush, x + leftCol * px, bobY + (eyeRow + 1) * px, 2 * px, px);
+                        g.FillRectangle(eyeBrush, x + rightCol * px, bobY + (eyeRow + 1) * px, 2 * px, px);
+                    }
+                    else
+                    {
+                        g.FillRectangle(eyeBrush, x + leftCol * px, bobY + eyeRow * px, 2 * px, 2 * px);
+                        g.FillRectangle(eyeBrush, x + rightCol * px, bobY + eyeRow * px, 2 * px, 2 * px);
+
+                        int hiOffset = (pose.EyeOffsetX > 0) ? 1 : 0;
+                        g.FillRectangle(hiBrush, x + (leftCol + hiOffset) * px, bobY + eyeRow * px, px, px);
+                        g.FillRectangle(hiBrush, x + (rightCol + hiOffset) * px, bobY + eyeRow * px, px, px);
+                    }
+
+                    // Panting tongue (level 1..2)
+                    int tongue = Clamp(pose.TongueLevel, 0, 2);
+                    if (tongue >= 1)
+                    {
+                        g.FillRectangle(outlineBrush, x + 7 * px, bobY + 8 * px, 2 * px, px);
+                        g.FillRectangle(tongueBrush, x + 7 * px, bobY + 9 * px, 2 * px, px);
+                        g.FillRectangle(pinkBrush, x + 7 * px, bobY + 9 * px, px, px);
+                    }
+                    if (tongue >= 2)
+                    {
+                        g.FillRectangle(tongueBrush, x + 7 * px, bobY + 10 * px, 2 * px, px);
                     }
                 }
             }
@@ -215,6 +351,98 @@ namespace ConCon.Rendering
                 g.SmoothingMode = prevSmooth;
                 g.PixelOffsetMode = prevOffset;
             }
+        }
+
+        private static void DrawEarSection(
+            Graphics g,
+            int x,
+            int y,
+            int px,
+            int colStart,
+            int colEnd,
+            int shift,
+            int outwardSign,
+            Brush outlineBrush,
+            Brush faceBrush,
+            Brush pinkBrush)
+        {
+            if (shift == -1)
+            {
+                for (int r = 0; r <= 2; r++)
+                {
+                    DrawEarRowSlice(g, x, y, px, MascotRows[r], r - 1, colStart, colEnd, 0, outlineBrush, faceBrush, pinkBrush);
+                }
+                DrawEarRowSlice(g, x, y, px, MascotRows[2], 2, colStart, colEnd, 0, outlineBrush, faceBrush, pinkBrush);
+            }
+            else if (shift == 1)
+            {
+                for (int r = 0; r <= 1; r++)
+                {
+                    DrawEarRowSlice(g, x, y, px, MascotRows[r], r, colStart, colEnd, outwardSign, outlineBrush, faceBrush, pinkBrush);
+                }
+                DrawEarRowSlice(g, x, y, px, MascotRows[2], 2, colStart, colEnd, 0, outlineBrush, faceBrush, pinkBrush);
+            }
+            else
+            {
+                for (int r = 0; r <= 2; r++)
+                {
+                    DrawEarRowSlice(g, x, y, px, MascotRows[r], r, colStart, colEnd, 0, outlineBrush, faceBrush, pinkBrush);
+                }
+            }
+        }
+
+        private static void DrawEarRowSlice(
+            Graphics g,
+            int x,
+            int y,
+            int px,
+            string row,
+            int targetRow,
+            int colStart,
+            int colEnd,
+            int colOffset,
+            Brush outlineBrush,
+            Brush faceBrush,
+            Brush pinkBrush)
+        {
+            for (int c = colStart; c <= colEnd; c++)
+            {
+                Brush brush = ResolveMascotBrush(row[c], outlineBrush, faceBrush, pinkBrush);
+                if (brush != null)
+                {
+                    g.FillRectangle(brush, x + (c + colOffset) * px, y + targetRow * px, px, px);
+                }
+            }
+        }
+
+        private static Brush ResolveMascotBrush(char ch, Brush outlineBrush, Brush faceBrush, Brush pinkBrush)
+        {
+            if (ch == 'O' || ch == 'M')
+            {
+                return outlineBrush;
+            }
+            if (ch == 'W')
+            {
+                return faceBrush;
+            }
+            if (ch == 'P')
+            {
+                return pinkBrush;
+            }
+            return null;
+        }
+
+        private static int Clamp(int value, int min, int max)
+        {
+            if (value < min)
+            {
+                return min;
+            }
+            if (value > max)
+            {
+                return max;
+            }
+            return value;
         }
 
         public static void DrawHeart(Graphics g, int x, int y, int px, Color fill, Color highlight)

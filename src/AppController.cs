@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.Windows.Forms;
 using ConCon.Core;
+using ConCon.Platform;
 using ConCon.UI;
 
 namespace ConCon
@@ -9,6 +11,9 @@ namespace ConCon
     {
         private readonly AppConfig _config;
         private readonly NetworkMonitor _monitor;
+        private readonly SampleStabilityTracker _stabilityTracker;
+        private readonly Stopwatch _uptime;
+        private readonly ChimePlayer _chime;
         private readonly TaskbarWatcherForm _watcher;
         private readonly TaskbarWidgetForm _widget;
         private readonly Timer _timer;
@@ -18,6 +23,9 @@ namespace ConCon
         {
             _config = AppConfig.Load();
             _monitor = new NetworkMonitor();
+            _stabilityTracker = new SampleStabilityTracker();
+            _uptime = Stopwatch.StartNew();
+            _chime = new ChimePlayer();
 
             _watcher = new TaskbarWatcherForm(OnEnvironmentChanged);
             _watcher.Show();
@@ -41,11 +49,23 @@ namespace ConCon
         {
             SpeedSample sample = _monitor.Sample(_config.AdapterId);
             _widget.UpdateSample(sample);
+
+            if (_stabilityTracker.Record(sample, _uptime.Elapsed.TotalSeconds))
+            {
+                _chime.PlayBark();
+                _widget.WakeMascot(OnMascotPetted);
+            }
+        }
+
+        private void OnMascotPetted()
+        {
+            _chime.PlayBark();
         }
 
         private void OnConfigChanged()
         {
             _monitor.Reset();
+            _stabilityTracker.Reset();
             TickSample();
         }
 
@@ -69,6 +89,10 @@ namespace ConCon
                 {
                     _timer.Stop();
                     _timer.Dispose();
+                }
+                if (_chime != null)
+                {
+                    _chime.Dispose();
                 }
                 if (_widget != null)
                 {

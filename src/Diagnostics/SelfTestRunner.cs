@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using ConCon.Core;
+using ConCon.Platform;
 using ConCon.Rendering;
 using ConCon.UI;
 using ConCon.UI.Controls;
@@ -343,6 +344,141 @@ namespace ConCon.Diagnostics
                                 throw new InvalidOperationException("Classic credit item ForeColor was not dimmed.");
                             }
                         }
+                    }
+                }
+            }, lines);
+
+            allPassed &= Check("Stability Tracker & Live Mascot", delegate
+            {
+                // 1. Zero speed for 8 seconds should never trigger
+                SampleStabilityTracker zeroTracker = new SampleStabilityTracker();
+                for (int t = 0; t <= 8; t++)
+                {
+                    SpeedSample s = new SpeedSample();
+                    s.IsConnected = true;
+                    s.DownloadBytesPerSec = 0.0;
+                    if (zeroTracker.Record(s, t))
+                    {
+                        throw new InvalidOperationException("Triggered on zero speed.");
+                    }
+                }
+
+                // 2. Slow non-zero (4096 B/s): false until t=5, true at t=5, cooldown suppresses t=6..12
+                SampleStabilityTracker slowTracker = new SampleStabilityTracker();
+                for (int t = 0; t < 5; t++)
+                {
+                    SpeedSample s = new SpeedSample();
+                    s.IsConnected = true;
+                    s.DownloadBytesPerSec = 4096.0;
+                    if (slowTracker.Record(s, t))
+                    {
+                        throw new InvalidOperationException("Triggered slow too early at t=" + t);
+                    }
+                }
+                SpeedSample slowAtFive = new SpeedSample();
+                slowAtFive.IsConnected = true;
+                slowAtFive.DownloadBytesPerSec = 4096.0;
+                if (!slowTracker.Record(slowAtFive, 5.0))
+                {
+                    throw new InvalidOperationException("Slow streak did not trigger at 5s.");
+                }
+                for (int t = 6; t <= 12; t++)
+                {
+                    SpeedSample s = new SpeedSample();
+                    s.IsConnected = true;
+                    s.DownloadBytesPerSec = 4096.0;
+                    if (slowTracker.Record(s, t))
+                    {
+                        throw new InvalidOperationException("Cooldown failed to suppress trigger at t=" + t);
+                    }
+                }
+
+                // 3. Constant speed (~2.5 MB/s +/- 2%): false < 5s, true at 5s
+                SampleStabilityTracker constTracker = new SampleStabilityTracker();
+                double[] constOffsets = new double[] { 1.00, 1.01, 0.99, 1.02, 0.98, 1.01 };
+                for (int t = 0; t < 5; t++)
+                {
+                    SpeedSample s = new SpeedSample();
+                    s.IsConnected = true;
+                    s.DownloadBytesPerSec = 2.5 * 1024.0 * 1024.0 * constOffsets[t];
+                    if (constTracker.Record(s, t))
+                    {
+                        throw new InvalidOperationException("Triggered constant too early at t=" + t);
+                    }
+                }
+                SpeedSample constAtFive = new SpeedSample();
+                constAtFive.IsConnected = true;
+                constAtFive.DownloadBytesPerSec = 2.5 * 1024.0 * 1024.0 * constOffsets[5];
+                if (!constTracker.Record(constAtFive, 5.0))
+                {
+                    throw new InvalidOperationException("Constant streak did not trigger at 5s.");
+                }
+
+                // 4. Varying speeds above slow threshold: never triggers
+                SampleStabilityTracker varyTracker = new SampleStabilityTracker();
+                double[] varyKb = new double[] { 100.0, 600.0, 200.0, 900.0, 300.0, 1200.0, 450.0, 1500.0 };
+                for (int t = 0; t < varyKb.Length; t++)
+                {
+                    SpeedSample s = new SpeedSample();
+                    s.IsConnected = true;
+                    s.DownloadBytesPerSec = varyKb[t] * 1024.0;
+                    if (varyTracker.Record(s, t))
+                    {
+                        throw new InvalidOperationException("Triggered on varying speed at t=" + t);
+                    }
+                }
+
+                // 5. Bark WAV header and sample energy
+                byte[] wav = ChimePlayer.BuildBarkWav();
+                if (wav == null || wav.Length <= 1000)
+                {
+                    throw new InvalidOperationException("Bark WAV buffer is unexpectedly small.");
+                }
+                string riff = Encoding.ASCII.GetString(wav, 0, 4);
+                string wave = Encoding.ASCII.GetString(wav, 8, 4);
+                AssertEqual("RIFF", riff);
+                AssertEqual("WAVE", wave);
+
+                long energy = 0;
+                for (int idx = 44; idx + 1 < wav.Length; idx += 2)
+                {
+                    short sampleVal = BitConverter.ToInt16(wav, idx);
+                    energy += Math.Abs((int)sampleVal);
+                }
+                if (energy == 0)
+                {
+                    throw new InvalidOperationException("Bark WAV contains zero audio energy.");
+                }
+
+                // 6. Animated MascotPose rendering
+                ChibiPalette palette = ChibiPalette.ForTheme(false);
+                MascotPose[] poses = new MascotPose[4];
+                poses[0].EyeOffsetX = -1;
+                poses[0].EyeOffsetY = -1;
+                poses[0].TongueLevel = 1;
+                poses[0].LeftEarShift = -1;
+                poses[0].RightEarShift = 1;
+
+                poses[1].EyeOffsetX = 1;
+                poses[1].EyeOffsetY = 1;
+                poses[1].TongueLevel = 2;
+                poses[1].LeftEarShift = 1;
+                poses[1].RightEarShift = -1;
+
+                poses[2].Blink = true;
+                poses[2].HeadBobY = -1;
+                poses[2].ShowHeart = true;
+
+                poses[3] = MascotPose.ComputeAlivePose(100, 400, new Point(100, 100), new Point(200, 50));
+
+                for (int pi = 0; pi < poses.Length; pi++)
+                {
+                    using (Bitmap bmp = new Bitmap(96, 80, PixelFormat.Format32bppArgb))
+                    using (Graphics g = Graphics.FromImage(bmp))
+                    {
+                        g.Clear(Color.Transparent);
+                        ChibiPixelArt.DrawMascot(g, 12, 12, 3, palette, poses[pi]);
+                        AssertHasOpaquePixels(bmp, "MascotPose[" + pi + "]");
                     }
                 }
             }, lines);

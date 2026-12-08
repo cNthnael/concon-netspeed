@@ -68,12 +68,41 @@ namespace ConCon.UI
             Action<int> onScalePreview,
             Action onExitRequested)
         {
+            return Build(
+                config,
+                isLightTaskbar,
+                dpiScale,
+                activeAdapterName,
+                onConfigChanged,
+                onScalePreview,
+                onExitRequested,
+                false);
+        }
+
+        public static MenuSession Build(
+            AppConfig config,
+            bool isLightTaskbar,
+            float dpiScale,
+            string activeAdapterName,
+            Action onConfigChanged,
+            Action<int> onScalePreview,
+            Action onExitRequested,
+            bool liveMascot)
+        {
             IWidgetTheme theme = ThemeFactory.GetTheme(config.Theme);
             List<IDisposable> ownedResources = new List<IDisposable>();
             ContextMenuStrip menu = new ContextMenuStrip();
 
             ToolStripControlHost headerHost;
             theme.ApplyMenuStyle(menu, isLightTaskbar, dpiScale, activeAdapterName, ownedResources, out headerHost);
+            if (liveMascot && headerHost != null)
+            {
+                ChibiMenuHeaderControl chibiHeader = headerHost.Control as ChibiMenuHeaderControl;
+                if (chibiHeader != null)
+                {
+                    chibiHeader.EnableLiveMode();
+                }
+            }
 
             ToolStripMenuItem autoItem = CreateItem("Auto (Active)", MenuItemKind.Normal, theme);
             autoItem.Checked = string.Equals(config.AdapterId, AppConfig.AutoAdapterId, StringComparison.OrdinalIgnoreCase);
