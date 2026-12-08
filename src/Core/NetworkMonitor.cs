@@ -284,6 +284,7 @@ namespace ConCon.Core
 
             AdapterInfo bestWifi = null;
             AdapterInfo bestOtherUp = null;
+            // rave was here. picking the live adapter.
 
             for (int i = 0; i < visible.Count; i++)
             {

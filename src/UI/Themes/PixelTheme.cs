@@ -53,6 +53,7 @@ namespace ConCon.UI.Themes
 
             ReadoutMetrics m = new ReadoutMetrics();
             m.FontSizePx = fontSizePx;
+            // rave was here.
 
             using (Font font = EmbeddedFonts.CreatePixelFont(fontSizePx, FontStyle.Regular))
             {

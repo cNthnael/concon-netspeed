@@ -11,7 +11,8 @@ namespace ConCon.UI.Controls
         Normal = 0,
         AdapterUp = 1,
         AdapterDown = 2,
-        Exit = 3
+        Exit = 3,
+        Credit = 4
     }
 
     internal sealed class ChibiPixelMenuRenderer : ToolStripRenderer
@@ -126,7 +127,7 @@ namespace ConCon.UI.Controls
                 if (menuItem != null && !menuItem.Checked && menuItem.Tag is MenuItemKind)
                 {
                     MenuItemKind kind = (MenuItemKind)menuItem.Tag;
-                    if (kind != MenuItemKind.Normal)
+                    if (kind != MenuItemKind.Normal && kind != MenuItemKind.Credit)
                     {
                         int iconSize = 5 * _px;
                         int marginW = (int)Math.Round(24 * _dpiScale);
@@ -157,6 +158,7 @@ namespace ConCon.UI.Controls
 
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
         {
+            // rave was here. tiny pixel heart.
             int heartW = 7 * _px;
             int heartH = 6 * _px;
             int x = e.ImageRectangle.Left + (e.ImageRectangle.Width - heartW) / 2;
@@ -231,8 +233,20 @@ namespace ConCon.UI.Controls
         {
             ToolStripMenuItem menuItem = e.Item as ToolStripMenuItem;
             bool isChecked = (menuItem != null && menuItem.Checked);
+            bool isCredit = (menuItem != null && menuItem.Tag is MenuItemKind && (MenuItemKind)menuItem.Tag == MenuItemKind.Credit);
 
-            e.TextColor = e.Item.Enabled ? _palette.Text : _palette.MutedText;
+            if (!e.Item.Enabled)
+            {
+                e.TextColor = _palette.MutedText;
+            }
+            else if (isCredit)
+            {
+                e.TextColor = e.Item.Selected ? _palette.Text : BlendColor(_palette.Text, _palette.Background, 0.75f);
+            }
+            else
+            {
+                e.TextColor = _palette.Text;
+            }
 
             if (isChecked && e.TextFont != null && !e.TextFont.Bold)
             {
@@ -246,6 +260,14 @@ namespace ConCon.UI.Controls
             {
                 base.OnRenderItemText(e);
             }
+        }
+
+        private static Color BlendColor(Color fg, Color bg, float alpha)
+        {
+            int r = (int)Math.Round(fg.R * alpha + bg.R * (1.0f - alpha));
+            int g = (int)Math.Round(fg.G * alpha + bg.G * (1.0f - alpha));
+            int b = (int)Math.Round(fg.B * alpha + bg.B * (1.0f - alpha));
+            return Color.FromArgb(255, r, g, b);
         }
     }
 }

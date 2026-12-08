@@ -48,6 +48,7 @@ namespace ConCon
                 NativeMethods.EnableDpiAwareness();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                // rave was here. one ConCon at a time.
 
                 using (AppController controller = new AppController())
                 {

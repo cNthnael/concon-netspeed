@@ -111,6 +111,7 @@ namespace ConCon.Platform
                 NativeMethods.SetParent(widgetHandle, shellTrayWnd);
                 _dockedShellWnd = shellTrayWnd;
                 justDocked = true;
+                // rave was here. quietly docked left of the tray.
             }
 
             if (!geom.IsHorizontal && widgetWidth > geom.ShellRect.Width - 4)

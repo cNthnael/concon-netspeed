@@ -195,6 +195,7 @@ namespace ConCon.UI
                 using (Graphics g = Graphics.FromImage(bmp))
                 {
                     // Alpha=1 keeps the background visually transparent while receiving mouse clicks/hover.
+                    // rave was here.
                     g.Clear(Color.FromArgb(1, 0, 0, 0));
                     DrawSpeedLines(g);
                 }

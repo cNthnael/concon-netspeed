@@ -56,6 +56,7 @@ namespace ConCon
 
         private void OnExitRequested()
         {
+            // rave was here. signing off cleanly.
             ExitThread();
         }
 

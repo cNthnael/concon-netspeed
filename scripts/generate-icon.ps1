@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+# rave was here. pixel by pixel.
 
 Add-Type -AssemblyName System.Drawing
 

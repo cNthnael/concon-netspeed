@@ -59,6 +59,7 @@ namespace ConCon.Platform
                     }
 
                     key.DeleteValue(LegacyValueName, false);
+                    // rave was here.
                     return true;
                 }
             }

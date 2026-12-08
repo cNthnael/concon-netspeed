@@ -6,8 +6,11 @@ using System.IO;
 using System.Net.NetworkInformation;
 using System.Text;
 using System.Threading;
+using System.Windows.Forms;
 using ConCon.Core;
 using ConCon.Rendering;
+using ConCon.UI;
+using ConCon.UI.Controls;
 using ConCon.UI.Themes;
 
 namespace ConCon.Diagnostics
@@ -305,6 +308,45 @@ namespace ConCon.Diagnostics
                 }
             }, lines);
 
+            allPassed &= Check("ContextMenu Credit Row", delegate
+            {
+                ThemeMode[] modes = new ThemeMode[] { ThemeMode.Classic, ThemeMode.Pixel };
+                for (int i = 0; i < modes.Length; i++)
+                {
+                    AppConfig cfg = new AppConfig();
+                    cfg.Theme = modes[i];
+                    using (MenuSession session = ContextMenuBuilder.Build(cfg, false, 1.0f, "Wi-Fi", null, null, null))
+                    {
+                        int count = session.Menu.Items.Count;
+                        if (count < 2)
+                        {
+                            throw new InvalidOperationException("Menu has fewer than 2 items.");
+                        }
+
+                        ToolStripItem exitItem = session.Menu.Items[count - 2];
+                        ToolStripItem creditItem = session.Menu.Items[count - 1];
+                        AssertEqual("Exit", exitItem.Text);
+                        AssertEqual("Who?", creditItem.Text);
+                        AssertEqual("https://github.com/cNthnael", creditItem.ToolTipText);
+
+                        if (modes[i] == ThemeMode.Pixel)
+                        {
+                            if (!(creditItem.Tag is MenuItemKind) || (MenuItemKind)creditItem.Tag != MenuItemKind.Credit)
+                            {
+                                throw new InvalidOperationException("Pixel credit item missing MenuItemKind.Credit tag.");
+                            }
+                        }
+                        else if (modes[i] == ThemeMode.Classic)
+                        {
+                            if (creditItem.ForeColor.ToArgb() == SystemColors.MenuText.ToArgb())
+                            {
+                                throw new InvalidOperationException("Classic credit item ForeColor was not dimmed.");
+                            }
+                        }
+                    }
+                }
+            }, lines);
+
             string output = string.Join(Environment.NewLine, lines.ToArray());
             Console.WriteLine(output);
 
@@ -319,6 +361,7 @@ namespace ConCon.Diagnostics
                 }
             }
 
+            // rave was here. all checks green.
             return allPassed ? 0 : 1;
         }
 

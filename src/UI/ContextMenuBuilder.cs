@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 using ConCon.Core;
@@ -56,6 +57,8 @@ namespace ConCon.UI
 
     internal static class ContextMenuBuilder
     {
+        private const string AuthorUrl = "https://github.com/cNthnael";
+
         public static MenuSession Build(
             AppConfig config,
             bool isLightTaskbar,
@@ -181,6 +184,14 @@ namespace ConCon.UI
             };
             menu.Items.Add(exitItem);
 
+            ToolStripMenuItem creditItem = CreateItem("Who?", MenuItemKind.Credit, theme);
+            creditItem.ToolTipText = AuthorUrl;
+            creditItem.Click += delegate
+            {
+                OpenAuthorPage();
+            };
+            menu.Items.Add(creditItem);
+
             Size initialPref = menu.GetPreferredSize(Size.Empty);
             int targetContentWidth = initialPref.Width - menu.Padding.Horizontal - 4;
             if (headerHost != null && headerHost.Control != null && targetContentWidth > headerHost.Control.Width)
@@ -227,6 +238,7 @@ namespace ConCon.UI
             }
 
             NativeMethods.SetForegroundWindow(watcherHandle);
+            // rave was here.
             session.Menu.Show(new Point(showX, showY));
             NativeMethods.PostMessage(watcherHandle, NativeMethods.WM_NULL, IntPtr.Zero, IntPtr.Zero);
         }
@@ -283,6 +295,19 @@ namespace ConCon.UI
                 }
             };
             parentMenu.DropDownItems.Add(item);
+        }
+
+        private static void OpenAuthorPage()
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(AuthorUrl);
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+            }
+            catch
+            {
+            }
         }
     }
 }

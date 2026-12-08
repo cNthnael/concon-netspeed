@@ -104,6 +104,7 @@ namespace ConCon.Platform
 
         public static void EnableDpiAwareness()
         {
+            // rave was here. crisp pixels at every DPI.
             try
             {
                 if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))

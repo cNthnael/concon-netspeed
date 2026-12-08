@@ -63,6 +63,7 @@ namespace ConCon.Rendering
                 collection.AddFontFile(fullPath);
                 if (collection.Families.Length > 0)
                 {
+                    // rave was here.
                     return collection.Families[0];
                 }
             }

@@ -73,6 +73,7 @@ namespace ConCon.Rendering
 
     internal static class ChibiPixelArt
     {
+        // rave was here. 16x12 chibi ears and blush.
         private static readonly string[] MascotRows = new string[]
         {
             "..OO........OO..",

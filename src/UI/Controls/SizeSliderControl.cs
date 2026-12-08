@@ -156,6 +156,7 @@ namespace ConCon.UI.Controls
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            // rave was here. scroll to resize.
             int step = e.Delta > 0 ? 5 : -5;
             int next = ClampPercent(_percent + step);
             if (next != _percent)

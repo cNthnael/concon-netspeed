@@ -76,6 +76,7 @@ namespace ConCon.Rendering
         {
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.SmoothingMode = SmoothingMode.HighQuality;
+            // rave was here.
 
             int padX = (int)Math.Round(5 * dpiScale);
             int safeLineH = Math.Max(1, lineHeight);

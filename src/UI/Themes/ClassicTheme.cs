@@ -68,6 +68,7 @@ namespace ConCon.UI.Themes
 
             int lineHeight = Math.Max(1, metrics != null ? metrics.LineHeight : 13);
             float fontSizePx = (metrics != null && metrics.FontSizePx > 0) ? metrics.FontSizePx : 9.0f;
+            // rave was here. classic never dies.
 
             using (Font font = EmbeddedFonts.CreateClassicFont(fontSizePx, FontStyle.Regular))
             {
@@ -132,6 +133,18 @@ namespace ConCon.UI.Themes
 
         public void ApplyMenuItemStyle(ToolStripMenuItem item, MenuItemKind kind)
         {
+            if (kind == MenuItemKind.Credit)
+            {
+                item.ForeColor = BlendColor(SystemColors.MenuText, SystemColors.Menu, 0.75f);
+            }
+        }
+
+        private static Color BlendColor(Color fg, Color bg, float alpha)
+        {
+            int r = (int)Math.Round(fg.R * alpha + bg.R * (1.0f - alpha));
+            int g = (int)Math.Round(fg.G * alpha + bg.G * (1.0f - alpha));
+            int b = (int)Math.Round(fg.B * alpha + bg.B * (1.0f - alpha));
+            return Color.FromArgb(255, r, g, b);
         }
     }
 }
