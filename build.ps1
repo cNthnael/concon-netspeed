@@ -32,7 +32,7 @@ $args = @(
     "/nologo",
     "/target:winexe",
     "/optimize+",
-    "/platform:anycpu",
+    "/platform:x86",
     "/win32icon:$iconPath",
     "/out:$outExe",
     "/r:System.dll",

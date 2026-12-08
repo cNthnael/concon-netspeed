@@ -11,8 +11,6 @@ namespace ConCon.UI.Themes
     {
         public int WidgetWidth;
         public int WidgetHeight;
-        public int ContentWidth;
-        public int ContentHeight;
         public float FontSizePx;
         public int LineHeight;
     }

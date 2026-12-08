@@ -4,6 +4,7 @@ using System.Drawing.Imaging;
 using System.Windows.Forms;
 using ConCon.Core;
 using ConCon.Platform;
+using ConCon.Rendering;
 using ConCon.UI.Themes;
 
 namespace ConCon.UI
@@ -21,6 +22,25 @@ namespace ConCon.UI
         private bool _isLightTheme;
         private float _lastDpiScale = 1.0f;
         private ReadoutMetrics _lastMetrics;
+
+        private bool _hasMetricsCache;
+        private int _metricsBarThickness;
+        private float _metricsDpiScale;
+        private ThemeMode _metricsTheme;
+        private SpeedUnit _metricsUnit;
+        private int _metricsScalePercent;
+        private int _metricsUpLen;
+        private int _metricsDownLen;
+
+        private bool _hasRenderedOnce;
+        private string _renderedUp;
+        private string _renderedDown;
+        private ThemeMode _renderedTheme;
+        private bool _renderedLight;
+        private int _renderedW;
+        private int _renderedH;
+        private int _renderedScale;
+        private Bitmap _surfaceBitmap;
 
         private string _upText = "--";
         private string _downText = "--";
@@ -111,11 +131,45 @@ namespace ConCon.UI
             string tip;
             if (sample != null && sample.IsConnected)
             {
-                tip = string.Format("{0}\r\nUp: {1}  Down: {2}", name, _upText, _downText);
+                System.Text.StringBuilder tipBuilder = new System.Text.StringBuilder();
+                tipBuilder.Append(name);
+                tipBuilder.Append("\r\nUp: ");
+                tipBuilder.Append(_upText);
+                tipBuilder.Append("  Down: ");
+                tipBuilder.Append(_downText);
+
+                if (sample.PeakUploadBytesPerSec > 0 || sample.PeakDownloadBytesPerSec > 0)
+                {
+                    tipBuilder.AppendFormat(
+                        "\r\nPeak: \u2191 {0}  \u2193 {1}",
+                        NetworkMonitor.FormatSpeed(sample.PeakUploadBytesPerSec, _config.Unit),
+                        NetworkMonitor.FormatSpeed(sample.PeakDownloadBytesPerSec, _config.Unit));
+                }
+
+                if (sample.SessionBytesSent > 0 || sample.SessionBytesReceived > 0)
+                {
+                    tipBuilder.AppendFormat(
+                        "\r\nSession: \u2191 {0}  \u2193 {1}",
+                        NetworkMonitor.FormatBytes(sample.SessionBytesSent),
+                        NetworkMonitor.FormatBytes(sample.SessionBytesReceived));
+                }
+
+                tip = tipBuilder.ToString();
             }
             else
             {
-                tip = string.Format("{0}\r\nDisconnected", name);
+                if (sample != null && (sample.SessionBytesSent > 0 || sample.SessionBytesReceived > 0))
+                {
+                    tip = string.Format(
+                        "{0}\r\nDisconnected\r\nSession: \u2191 {1}  \u2193 {2}",
+                        name,
+                        NetworkMonitor.FormatBytes(sample.SessionBytesSent),
+                        NetworkMonitor.FormatBytes(sample.SessionBytesReceived));
+                }
+                else
+                {
+                    tip = string.Format("{0}\r\nDisconnected", name);
+                }
             }
 
             if (!string.Equals(_lastToolTipText, tip, StringComparison.Ordinal))
@@ -125,15 +179,17 @@ namespace ConCon.UI
             }
 
             EnsureDockedAndPositioned();
-            Redraw();
+            Redraw(false);
         }
 
         public void ForceRedock()
         {
             _docker.Reset();
+            _hasMetricsCache = false;
+            _hasRenderedOnce = false;
             RefreshTheme();
             EnsureDockedAndPositioned();
-            Redraw();
+            Redraw(true);
         }
 
         public void EnsureDockedAndPositioned()
@@ -146,6 +202,7 @@ namespace ConCon.UI
                 {
                     Visible = false;
                 }
+                _hasRenderedOnce = false;
                 return;
             }
 
@@ -156,7 +213,33 @@ namespace ConCon.UI
 
             _lastDpiScale = geom.DpiScale;
             IWidgetTheme theme = ThemeFactory.GetTheme(_config.Theme);
-            _lastMetrics = theme.MeasureReadout(geom.BarThickness, geom.DpiScale, _config, _upText, _downText);
+
+            string sampleText = ReadoutTextRenderer.GetSampleTextForUnit(_config.Unit);
+            int effUpLen = (_upText.Length > sampleText.Length) ? _upText.Length : 0;
+            int effDownLen = (_downText.Length > sampleText.Length) ? _downText.Length : 0;
+
+            bool metricsValid = _hasMetricsCache &&
+                                _lastMetrics != null &&
+                                _metricsBarThickness == geom.BarThickness &&
+                                Math.Abs(_metricsDpiScale - geom.DpiScale) < 0.001f &&
+                                _metricsTheme == _config.Theme &&
+                                _metricsUnit == _config.Unit &&
+                                _metricsScalePercent == _config.ScalePercent &&
+                                _metricsUpLen == effUpLen &&
+                                _metricsDownLen == effDownLen;
+
+            if (!metricsValid)
+            {
+                _lastMetrics = theme.MeasureReadout(geom.BarThickness, geom.DpiScale, _config, _upText, _downText);
+                _hasMetricsCache = true;
+                _metricsBarThickness = geom.BarThickness;
+                _metricsDpiScale = geom.DpiScale;
+                _metricsTheme = _config.Theme;
+                _metricsUnit = _config.Unit;
+                _metricsScalePercent = _config.ScalePercent;
+                _metricsUpLen = effUpLen;
+                _metricsDownLen = effDownLen;
+            }
 
             bool needShow;
             _docker.DockAndPosition(
@@ -171,15 +254,38 @@ namespace ConCon.UI
             if (needShow)
             {
                 Visible = true;
+                _hasRenderedOnce = false;
             }
         }
 
-        private void Redraw()
+        private void Redraw(bool force)
         {
-            if (_docker.DockedShellHandle == IntPtr.Zero || !IsHandleCreated || Width <= 0 || Height <= 0)
+            if (_docker.DockedShellHandle == IntPtr.Zero || !Visible || !IsHandleCreated || Width <= 0 || Height <= 0)
             {
                 return;
             }
+
+            if (!force &&
+                _hasRenderedOnce &&
+                string.Equals(_renderedUp, _upText, StringComparison.Ordinal) &&
+                string.Equals(_renderedDown, _downText, StringComparison.Ordinal) &&
+                _renderedTheme == _config.Theme &&
+                _renderedLight == _isLightTheme &&
+                _renderedW == Width &&
+                _renderedH == Height &&
+                _renderedScale == _config.ScalePercent)
+            {
+                return;
+            }
+
+            _hasRenderedOnce = true;
+            _renderedUp = _upText;
+            _renderedDown = _downText;
+            _renderedTheme = _config.Theme;
+            _renderedLight = _isLightTheme;
+            _renderedW = Width;
+            _renderedH = Height;
+            _renderedScale = _config.ScalePercent;
 
             if (_layeredFallback)
             {
@@ -192,71 +298,26 @@ namespace ConCon.UI
 
         private void RenderLayered()
         {
-            using (Bitmap bmp = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb))
+            if (_surfaceBitmap == null || _surfaceBitmap.Width != Width || _surfaceBitmap.Height != Height)
             {
-                using (Graphics g = Graphics.FromImage(bmp))
+                if (_surfaceBitmap != null)
                 {
-                    // Alpha=1 keeps the background visually transparent while receiving mouse clicks/hover.
-                    // rave was here.
-                    g.Clear(Color.FromArgb(1, 0, 0, 0));
-                    DrawSpeedLines(g);
+                    _surfaceBitmap.Dispose();
                 }
+                _surfaceBitmap = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+            }
 
-                IntPtr screenDc = IntPtr.Zero;
-                IntPtr memDc = IntPtr.Zero;
-                IntPtr hBitmap = IntPtr.Zero;
-                IntPtr oldBitmap = IntPtr.Zero;
+            using (Graphics g = Graphics.FromImage(_surfaceBitmap))
+            {
+                // Alpha=1 keeps the background visually transparent while receiving mouse clicks/hover.
+                // rave was here.
+                g.Clear(Color.FromArgb(1, 0, 0, 0));
+                DrawSpeedLines(g);
+            }
 
-                try
-                {
-                    screenDc = NativeMethods.GetDC(IntPtr.Zero);
-                    memDc = NativeMethods.CreateCompatibleDC(screenDc);
-                    hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
-                    oldBitmap = NativeMethods.SelectObject(memDc, hBitmap);
-
-                    NativeMethods.SIZE size = new NativeMethods.SIZE(Width, Height);
-                    NativeMethods.POINT srcPt = new NativeMethods.POINT(0, 0);
-                    NativeMethods.BLENDFUNCTION blend = new NativeMethods.BLENDFUNCTION();
-                    blend.BlendOp = NativeMethods.AC_SRC_OVER;
-                    blend.BlendFlags = 0;
-                    blend.SourceConstantAlpha = 255;
-                    blend.AlphaFormat = NativeMethods.AC_SRC_ALPHA;
-
-                    bool ok = NativeMethods.UpdateLayeredWindow(
-                        Handle,
-                        screenDc,
-                        IntPtr.Zero,
-                        ref size,
-                        memDc,
-                        ref srcPt,
-                        0,
-                        ref blend,
-                        NativeMethods.ULW_ALPHA);
-
-                    if (!ok)
-                    {
-                        SwitchToOpaqueFallback();
-                    }
-                }
-                finally
-                {
-                    if (memDc != IntPtr.Zero && oldBitmap != IntPtr.Zero)
-                    {
-                        NativeMethods.SelectObject(memDc, oldBitmap);
-                    }
-                    if (hBitmap != IntPtr.Zero)
-                    {
-                        NativeMethods.DeleteObject(hBitmap);
-                    }
-                    if (memDc != IntPtr.Zero)
-                    {
-                        NativeMethods.DeleteDC(memDc);
-                    }
-                    if (screenDc != IntPtr.Zero)
-                    {
-                        NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
-                    }
-                }
+            if (!LayeredWindowHelper.PushBitmap(Handle, _surfaceBitmap))
+            {
+                SwitchToOpaqueFallback();
             }
         }
 
@@ -361,6 +422,7 @@ namespace ConCon.UI
         private void OnMascotClosed()
         {
             _mascotOverlay = null;
+            NativeMethods.TrimWorkingSet();
         }
 
         private void ShowContextMenu()
@@ -379,13 +441,36 @@ namespace ConCon.UI
                 _onExitRequested,
                 liveMascot);
 
+            MenuSession session = _activeMenuSession;
+            session.Menu.Closed += delegate
+            {
+                if (!IsDisposed && IsHandleCreated)
+                {
+                    try
+                    {
+                        BeginInvoke(new MethodInvoker(delegate
+                        {
+                            if (_activeMenuSession == session)
+                            {
+                                _activeMenuSession = null;
+                            }
+                            session.Dispose();
+                            NativeMethods.TrimWorkingSet();
+                        }));
+                    }
+                    catch
+                    {
+                    }
+                }
+            };
+
             ContextMenuBuilder.ShowAtWidget(_activeMenuSession, this, _watcher.Handle);
         }
 
         private void OnScalePreview(int pct)
         {
             EnsureDockedAndPositioned();
-            Redraw();
+            Redraw(true);
         }
 
         private void DisposeActiveMenu()
@@ -402,6 +487,11 @@ namespace ConCon.UI
             if (disposing)
             {
                 DisposeActiveMenu();
+                if (_surfaceBitmap != null)
+                {
+                    _surfaceBitmap.Dispose();
+                    _surfaceBitmap = null;
+                }
                 if (_mascotOverlay != null && !_mascotOverlay.IsDisposed)
                 {
                     _mascotOverlay.Close();

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.NetworkInformation;
+using ConCon.Platform;
 using Microsoft.Win32;
 
 namespace ConCon.Core
@@ -12,15 +13,39 @@ namespace ConCon.Core
         private const string NetClassKeyPath = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}";
         private const string NetConnRootPath = @"SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}";
         private const int NCF_HIDDEN = 0x8;
+        private const double AdapterCacheTtlSeconds = 30.0;
 
         private string _lastAdapterId;
         private long _lastBytesSent;
         private long _lastBytesReceived;
-        private Stopwatch _stopwatch;
+        private readonly Stopwatch _stopwatch;
+        private readonly Stopwatch _cacheStopwatch;
+
+        private Dictionary<string, int> _cachedCharacteristics;
+        private Dictionary<string, bool> _cachedHasConnectionKey;
+        private string _cachedSelectedId;
+        private AdapterInfo _cachedTargetAdapter;
+        private uint _cachedInterfaceIndex;
+
+        private long _sessionBytesSent;
+        private long _sessionBytesReceived;
+        private double _peakUploadBytesPerSec;
+        private double _peakDownloadBytesPerSec;
 
         public NetworkMonitor()
         {
             _stopwatch = new Stopwatch();
+            _cacheStopwatch = new Stopwatch();
+        }
+
+        public void InvalidateAdapterCache()
+        {
+            _cachedCharacteristics = null;
+            _cachedHasConnectionKey = null;
+            _cachedSelectedId = null;
+            _cachedTargetAdapter = null;
+            _cachedInterfaceIndex = 0;
+            _cacheStopwatch.Reset();
         }
 
         public void Reset()
@@ -29,13 +54,11 @@ namespace ConCon.Core
             _lastBytesSent = 0;
             _lastBytesReceived = 0;
             _stopwatch.Reset();
+            InvalidateAdapterCache();
         }
 
         public static List<AdapterInfo> GetVisibleAdapters()
         {
-            List<AdapterInfo> result = new List<AdapterInfo>();
-            Dictionary<string, int> characteristicsMap = ReadCharacteristicsMap();
-
             NetworkInterface[] allNics;
             try
             {
@@ -43,9 +66,54 @@ namespace ConCon.Core
             }
             catch
             {
-                return result;
+                return new List<AdapterInfo>();
             }
 
+            Dictionary<string, int> characteristicsMap = ReadCharacteristicsMap();
+            return BuildVisibleAdapters(allNics, characteristicsMap, null);
+        }
+
+        private void EnsureAdapterCache(NetworkInterface[] allNics)
+        {
+            bool expired = _cachedCharacteristics == null ||
+                           _cachedHasConnectionKey == null ||
+                           !_cacheStopwatch.IsRunning ||
+                           _cacheStopwatch.Elapsed.TotalSeconds >= AdapterCacheTtlSeconds;
+
+            if (expired)
+            {
+                _cachedCharacteristics = ReadCharacteristicsMap();
+                _cachedHasConnectionKey = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                _cacheStopwatch.Restart();
+            }
+
+            for (int i = 0; i < allNics.Length; i++)
+            {
+                NetworkInterface nic = allNics[i];
+                if (nic == null || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                {
+                    continue;
+                }
+
+                string id = nic.Id;
+                if (string.IsNullOrEmpty(id))
+                {
+                    continue;
+                }
+
+                if (!_cachedHasConnectionKey.ContainsKey(id))
+                {
+                    _cachedHasConnectionKey[id] = HasConnectionRegistryKey(id);
+                }
+            }
+        }
+
+        private static List<AdapterInfo> BuildVisibleAdapters(
+            NetworkInterface[] allNics,
+            Dictionary<string, int> characteristicsMap,
+            Dictionary<string, bool> hasConnectionMap)
+        {
+            List<AdapterInfo> result = new List<AdapterInfo>();
             for (int i = 0; i < allNics.Length; i++)
             {
                 NetworkInterface nic = allNics[i];
@@ -66,7 +134,7 @@ namespace ConCon.Core
                 }
 
                 int chars;
-                if (characteristicsMap.TryGetValue(id, out chars))
+                if (characteristicsMap != null && characteristicsMap.TryGetValue(id, out chars))
                 {
                     if ((chars & NCF_HIDDEN) != 0)
                     {
@@ -74,7 +142,15 @@ namespace ConCon.Core
                     }
                 }
 
-                if (!HasConnectionRegistryKey(id))
+                bool hasConn;
+                if (hasConnectionMap != null && hasConnectionMap.TryGetValue(id, out hasConn))
+                {
+                    if (!hasConn)
+                    {
+                        continue;
+                    }
+                }
+                else if (!HasConnectionRegistryKey(id))
                 {
                     continue;
                 }
@@ -85,7 +161,6 @@ namespace ConCon.Core
                 info.Description = nic.Description;
                 info.IsUp = (nic.OperationalStatus == OperationalStatus.Up);
                 info.InterfaceType = nic.NetworkInterfaceType;
-                info.IsPhysicalOrWifi = IsEthernetOrWifi(nic.NetworkInterfaceType);
 
                 result.Add(info);
             }
@@ -103,6 +178,34 @@ namespace ConCon.Core
             sample.IsConnected = false;
             sample.UploadBytesPerSec = 0;
             sample.DownloadBytesPerSec = 0;
+            sample.SessionBytesSent = _sessionBytesSent;
+            sample.SessionBytesReceived = _sessionBytesReceived;
+            sample.PeakUploadBytesPerSec = _peakUploadBytesPerSec;
+            sample.PeakDownloadBytesPerSec = _peakDownloadBytesPerSec;
+
+            // Fast path: query only the active adapter's 64-bit counters via Win32 GetIfEntry2 (zero managed allocations).
+            if (_cachedTargetAdapter != null &&
+                _cachedInterfaceIndex > 0 &&
+                _cacheStopwatch.IsRunning &&
+                _cacheStopwatch.Elapsed.TotalSeconds < AdapterCacheTtlSeconds &&
+                string.Equals(_cachedSelectedId, selectedAdapterId, StringComparison.OrdinalIgnoreCase))
+            {
+                long fastSent;
+                long fastRecv;
+                int fastOperStatus;
+                if (TryReadIfEntry(_cachedInterfaceIndex, out fastSent, out fastRecv, out fastOperStatus) &&
+                    fastOperStatus == NativeMethods.IF_OPER_STATUS_UP)
+                {
+                    sample.AdapterId = _cachedTargetAdapter.Id;
+                    sample.AdapterName = _cachedTargetAdapter.Name;
+                    sample.AdapterDescription = _cachedTargetAdapter.Description;
+                    FinalizeConnectedSample(sample, _cachedTargetAdapter.Id, fastSent, fastRecv);
+                    return sample;
+                }
+
+                _cachedTargetAdapter = null;
+                _cachedInterfaceIndex = 0;
+            }
 
             NetworkInterface[] allNics;
             try
@@ -111,7 +214,7 @@ namespace ConCon.Core
             }
             catch
             {
-                Reset();
+                ResetDeltaBaseline();
                 return sample;
             }
 
@@ -125,12 +228,16 @@ namespace ConCon.Core
                 }
             }
 
-            List<AdapterInfo> visible = GetVisibleAdapters();
+            EnsureAdapterCache(allNics);
+            List<AdapterInfo> visible = BuildVisibleAdapters(allNics, _cachedCharacteristics, _cachedHasConnectionKey);
             AdapterInfo targetInfo = ResolveTargetAdapter(visible, selectedAdapterId);
 
             if (targetInfo == null)
             {
-                Reset();
+                _cachedSelectedId = null;
+                _cachedTargetAdapter = null;
+                _cachedInterfaceIndex = 0;
+                ResetDeltaBaseline();
                 if (!string.IsNullOrEmpty(selectedAdapterId) &&
                     !string.Equals(selectedAdapterId, AppConfig.AutoAdapterId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -146,38 +253,117 @@ namespace ConCon.Core
             NetworkInterface targetNic;
             if (!targetInfo.IsUp || !nicById.TryGetValue(targetInfo.Id, out targetNic))
             {
-                Reset();
+                _cachedSelectedId = null;
+                _cachedTargetAdapter = null;
+                _cachedInterfaceIndex = 0;
+                ResetDeltaBaseline();
                 sample.IsConnected = false;
                 return sample;
             }
+
+            _cachedSelectedId = selectedAdapterId;
+            _cachedTargetAdapter = targetInfo;
+            _cachedInterfaceIndex = TryGetInterfaceIndex(targetNic);
 
             long bytesSent;
             long bytesReceived;
+            int operStatus;
+            if (!TryReadIfEntry(_cachedInterfaceIndex, out bytesSent, out bytesReceived, out operStatus) ||
+                operStatus != NativeMethods.IF_OPER_STATUS_UP)
+            {
+                _cachedInterfaceIndex = 0;
+                try
+                {
+                    IPInterfaceStatistics stats = targetNic.GetIPStatistics();
+                    bytesSent = stats.BytesSent;
+                    bytesReceived = stats.BytesReceived;
+                }
+                catch
+                {
+                    ResetDeltaBaseline();
+                    sample.IsConnected = false;
+                    return sample;
+                }
+            }
+
+            FinalizeConnectedSample(sample, targetInfo.Id, bytesSent, bytesReceived);
+            return sample;
+        }
+
+        internal static bool TryReadIfEntry(uint interfaceIndex, out long bytesSent, out long bytesReceived, out int operStatus)
+        {
+            bytesSent = 0;
+            bytesReceived = 0;
+            operStatus = 0;
+            if (interfaceIndex == 0)
+            {
+                return false;
+            }
+
+            NativeMethods.MIB_IF_ROW2 row = new NativeMethods.MIB_IF_ROW2();
+            row.InterfaceIndex = interfaceIndex;
+            if (NativeMethods.GetIfEntry2(ref row) != 0)
+            {
+                return false;
+            }
+
+            operStatus = row.OperStatus;
+            bytesSent = unchecked((long)row.OutOctets);
+            bytesReceived = unchecked((long)row.InOctets);
+            return true;
+        }
+
+        internal static uint TryGetInterfaceIndex(NetworkInterface nic)
+        {
+            if (nic == null)
+            {
+                return 0;
+            }
+
             try
             {
-                IPInterfaceStatistics stats = targetNic.GetIPStatistics();
-                bytesSent = stats.BytesSent;
-                bytesReceived = stats.BytesReceived;
+                IPInterfaceProperties props = nic.GetIPProperties();
+                if (props != null)
+                {
+                    if (nic.Supports(NetworkInterfaceComponent.IPv4))
+                    {
+                        IPv4InterfaceProperties v4 = props.GetIPv4Properties();
+                        if (v4 != null && v4.Index > 0)
+                        {
+                            return (uint)v4.Index;
+                        }
+                    }
+                    if (nic.Supports(NetworkInterfaceComponent.IPv6))
+                    {
+                        IPv6InterfaceProperties v6 = props.GetIPv6Properties();
+                        if (v6 != null && v6.Index > 0)
+                        {
+                            return (uint)v6.Index;
+                        }
+                    }
+                }
             }
             catch
             {
-                Reset();
-                sample.IsConnected = false;
-                return sample;
             }
 
+            return 0;
+        }
+
+        private void FinalizeConnectedSample(SpeedSample sample, string adapterId, long bytesSent, long bytesReceived)
+        {
             sample.IsConnected = true;
 
-            bool sameAdapter = string.Equals(_lastAdapterId, targetInfo.Id, StringComparison.OrdinalIgnoreCase);
+            bool sameAdapter = string.Equals(_lastAdapterId, adapterId, StringComparison.OrdinalIgnoreCase);
             if (!sameAdapter || !_stopwatch.IsRunning)
             {
-                _lastAdapterId = targetInfo.Id;
+                _lastAdapterId = adapterId;
                 _lastBytesSent = bytesSent;
                 _lastBytesReceived = bytesReceived;
                 _stopwatch.Restart();
                 sample.UploadBytesPerSec = 0;
                 sample.DownloadBytesPerSec = 0;
-                return sample;
+                return;
             }
 
             double elapsedSec = _stopwatch.Elapsed.TotalSeconds;
@@ -201,16 +387,41 @@ namespace ConCon.Core
 
             if (elapsedSec > 0.01)
             {
-                sample.UploadBytesPerSec = deltaSent / elapsedSec;
-                sample.DownloadBytesPerSec = deltaRecv / elapsedSec;
+                _sessionBytesSent += deltaSent;
+                _sessionBytesReceived += deltaRecv;
+
+                double upRate = deltaSent / elapsedSec;
+                double downRate = deltaRecv / elapsedSec;
+
+                if (upRate > _peakUploadBytesPerSec)
+                {
+                    _peakUploadBytesPerSec = upRate;
+                }
+                if (downRate > _peakDownloadBytesPerSec)
+                {
+                    _peakDownloadBytesPerSec = downRate;
+                }
+
+                sample.UploadBytesPerSec = upRate;
+                sample.DownloadBytesPerSec = downRate;
+                sample.SessionBytesSent = _sessionBytesSent;
+                sample.SessionBytesReceived = _sessionBytesReceived;
+                sample.PeakUploadBytesPerSec = _peakUploadBytesPerSec;
+                sample.PeakDownloadBytesPerSec = _peakDownloadBytesPerSec;
             }
             else
             {
                 sample.UploadBytesPerSec = 0;
                 sample.DownloadBytesPerSec = 0;
             }
+        }
 
-            return sample;
+        private void ResetDeltaBaseline()
+        {
+            _lastAdapterId = null;
+            _lastBytesSent = 0;
+            _lastBytesReceived = 0;
+            _stopwatch.Reset();
         }
 
         public static string FormatSpeed(double bytesPerSec, SpeedUnit unit)
@@ -258,6 +469,37 @@ namespace ConCon.Core
                             : string.Format(CultureInfo.InvariantCulture, "{0:0.0} KB/s", v);
                     }
             }
+        }
+
+        public static string FormatBytes(long bytes)
+        {
+            if (bytes < 0)
+            {
+                bytes = 0;
+            }
+
+            const long kb = 1024L;
+            const long mb = kb * 1024L;
+            const long gb = mb * 1024L;
+            const long tb = gb * 1024L;
+
+            if (bytes < kb)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0} B", bytes);
+            }
+            if (bytes < mb)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} KB", bytes / (double)kb);
+            }
+            if (bytes < gb)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB", bytes / (double)mb);
+            }
+            if (bytes < tb)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.00} GB", bytes / (double)gb);
+            }
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.00} TB", bytes / (double)tb);
         }
 
         private static AdapterInfo ResolveTargetAdapter(List<AdapterInfo> visible, string selectedAdapterId)
@@ -324,11 +566,6 @@ namespace ConCon.Core
                    type == NetworkInterfaceType.FastEthernetT ||
                    type == NetworkInterfaceType.FastEthernetFx ||
                    type == NetworkInterfaceType.Ethernet3Megabit;
-        }
-
-        private static bool IsEthernetOrWifi(NetworkInterfaceType type)
-        {
-            return IsEthernet(type) || type == NetworkInterfaceType.Wireless80211;
         }
 
         private static int CompareAdapters(AdapterInfo a, AdapterInfo b)

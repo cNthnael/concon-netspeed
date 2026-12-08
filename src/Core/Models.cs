@@ -28,7 +28,6 @@ namespace ConCon.Core
         public string Name { get; set; }
         public string Description { get; set; }
         public bool IsUp { get; set; }
-        public bool IsPhysicalOrWifi { get; set; }
         public NetworkInterfaceType InterfaceType { get; set; }
     }
 
@@ -40,5 +39,9 @@ namespace ConCon.Core
         public bool IsConnected { get; set; }
         public double UploadBytesPerSec { get; set; }
         public double DownloadBytesPerSec { get; set; }
+        public long SessionBytesSent { get; set; }
+        public long SessionBytesReceived { get; set; }
+        public double PeakUploadBytesPerSec { get; set; }
+        public double PeakDownloadBytesPerSec { get; set; }
     }
 }

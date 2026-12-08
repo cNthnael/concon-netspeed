@@ -52,6 +52,11 @@ namespace ConCon.Platform
                 return false;
             }
 
+            if (!NativeMethods.IsWindowVisible(shellTrayWnd))
+            {
+                return false;
+            }
+
             NativeMethods.RECT shellRect;
             NativeMethods.RECT trayRect;
             if (!NativeMethods.GetWindowRect(shellTrayWnd, out shellRect) ||

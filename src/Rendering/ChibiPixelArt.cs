@@ -547,12 +547,12 @@ namespace ConCon.Rendering
             DrawTwoToneGrid(g, x + 6 * px, y, px, DownArrowRows, downGreen, downGreen);
         }
 
-        public static void DrawArrow(Graphics g, bool up, int x, int y, int px, Color color, Color shadowColor)
+        public static Color BlendColor(Color fg, Color bg, float alpha)
         {
-            string[] rows = up ? UpArrowRows : DownArrowRows;
-            int shadowOffset = Math.Max(1, px / 2);
-            DrawTwoToneGrid(g, x + shadowOffset, y + shadowOffset, px, rows, shadowColor, shadowColor);
-            DrawTwoToneGrid(g, x, y, px, rows, color, color);
+            int r = (int)Math.Round(fg.R * alpha + bg.R * (1.0f - alpha));
+            int g = (int)Math.Round(fg.G * alpha + bg.G * (1.0f - alpha));
+            int b = (int)Math.Round(fg.B * alpha + bg.B * (1.0f - alpha));
+            return Color.FromArgb(255, r, g, b);
         }
 
         public static Region CreateSteppedRegion(int width, int height, int step)

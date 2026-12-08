@@ -12,6 +12,29 @@ namespace ConCon.Rendering
         private const string ArrowUp = "\u2191";
         private const string ArrowDown = "\u2193";
 
+        private static readonly StringFormat MeasureFormat = new StringFormat(StringFormatFlags.NoWrap);
+        private static readonly StringFormat LeftFormat = CreateAlignedFormat(StringAlignment.Near);
+        private static readonly StringFormat RightFormat = CreateAlignedFormat(StringAlignment.Far);
+
+        private static Bitmap _measureBitmap;
+        private static Graphics _measureGraphics;
+
+        private static Color _cachedTextColor;
+        private static SolidBrush _cachedTextBrush;
+        private static Color _cachedUpColor;
+        private static SolidBrush _cachedUpBrush;
+        private static Color _cachedDownColor;
+        private static SolidBrush _cachedDownBrush;
+
+        private static StringFormat CreateAlignedFormat(StringAlignment alignment)
+        {
+            StringFormat fmt = new StringFormat(StringFormatFlags.NoWrap);
+            fmt.Alignment = alignment;
+            fmt.LineAlignment = StringAlignment.Center;
+            fmt.Trimming = StringTrimming.None;
+            return fmt;
+        }
+
         public static string GetSampleTextForUnit(SpeedUnit unit)
         {
             switch (unit)
@@ -35,29 +58,29 @@ namespace ConCon.Rendering
             string sampleText,
             string upText,
             string downText,
-            int extraShadowPx,
             out int width,
             out int height,
             out int lineHeight)
         {
-            using (Bitmap tmp = new Bitmap(1, 1, PixelFormat.Format32bppPArgb))
-            using (Graphics g = Graphics.FromImage(tmp))
-            using (StringFormat fmt = new StringFormat(StringFormatFlags.NoWrap))
+            if (_measureBitmap == null)
             {
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                SizeF sSample = g.MeasureString(sampleText, font, 1000, fmt);
-                SizeF sUp = g.MeasureString(upText, font, 1000, fmt);
-                SizeF sDown = g.MeasureString(downText, font, 1000, fmt);
-                SizeF sArrow = g.MeasureString(ArrowUp, font, 100, fmt);
-
-                float valWidth = Math.Max(sSample.Width, Math.Max(sUp.Width, sDown.Width));
-                int padX = (int)Math.Ceiling(4 * dpiScale);
-                int colGap = (int)Math.Ceiling(2 * dpiScale);
-
-                width = (int)Math.Ceiling(sArrow.Width + colGap + valWidth + padX * 2) + extraShadowPx;
-                lineHeight = Math.Max(1, (int)Math.Ceiling(font.GetHeight(g)));
-                height = Math.Min(barThickness, Math.Max(lineHeight * 2, (int)Math.Ceiling(lineHeight * 2 + 2 * dpiScale + extraShadowPx)));
+                _measureBitmap = new Bitmap(1, 1, PixelFormat.Format32bppPArgb);
+                _measureGraphics = Graphics.FromImage(_measureBitmap);
+                _measureGraphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             }
+
+            SizeF sSample = _measureGraphics.MeasureString(sampleText, font, 1000, MeasureFormat);
+            SizeF sUp = _measureGraphics.MeasureString(upText, font, 1000, MeasureFormat);
+            SizeF sDown = _measureGraphics.MeasureString(downText, font, 1000, MeasureFormat);
+            SizeF sArrow = _measureGraphics.MeasureString(ArrowUp, font, 100, MeasureFormat);
+
+            float valWidth = Math.Max(sSample.Width, Math.Max(sUp.Width, sDown.Width));
+            int padX = (int)Math.Ceiling(4 * dpiScale);
+            int colGap = (int)Math.Ceiling(2 * dpiScale);
+
+            width = (int)Math.Ceiling(sArrow.Width + colGap + valWidth + padX * 2);
+            lineHeight = Math.Max(1, (int)Math.Ceiling(font.GetHeight(_measureGraphics)));
+            height = Math.Min(barThickness, Math.Max(lineHeight * 2, (int)Math.Ceiling(lineHeight * 2 + 2 * dpiScale)));
         }
 
         public static void Draw(
@@ -70,9 +93,7 @@ namespace ConCon.Rendering
             string downText,
             Color textColor,
             Color upArrowColor,
-            Color downArrowColor,
-            Color shadowColor,
-            int shadowOffset)
+            Color downArrowColor)
         {
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.SmoothingMode = SmoothingMode.HighQuality;
@@ -86,41 +107,29 @@ namespace ConCon.Rendering
             Rectangle topRect = new Rectangle(padX, topOffset, Math.Max(1, widgetSize.Width - padX * 2), safeLineH);
             Rectangle bottomRect = new Rectangle(padX, topOffset + safeLineH, Math.Max(1, widgetSize.Width - padX * 2), safeLineH);
 
-            using (StringFormat leftFmt = new StringFormat(StringFormatFlags.NoWrap))
-            using (StringFormat rightFmt = new StringFormat(StringFormatFlags.NoWrap))
+            SolidBrush textBrush = GetCachedBrush(ref _cachedTextBrush, ref _cachedTextColor, textColor);
+            SolidBrush upArrowBrush = GetCachedBrush(ref _cachedUpBrush, ref _cachedUpColor, upArrowColor);
+            SolidBrush downArrowBrush = GetCachedBrush(ref _cachedDownBrush, ref _cachedDownColor, downArrowColor);
+
+            g.DrawString(ArrowUp, font, upArrowBrush, topRect, LeftFormat);
+            g.DrawString(upText, font, textBrush, topRect, RightFormat);
+
+            g.DrawString(ArrowDown, font, downArrowBrush, bottomRect, LeftFormat);
+            g.DrawString(downText, font, textBrush, bottomRect, RightFormat);
+        }
+
+        private static SolidBrush GetCachedBrush(ref SolidBrush brush, ref Color cachedColor, Color targetColor)
+        {
+            if (brush == null || cachedColor.ToArgb() != targetColor.ToArgb())
             {
-                leftFmt.Alignment = StringAlignment.Near;
-                leftFmt.LineAlignment = StringAlignment.Center;
-                leftFmt.Trimming = StringTrimming.None;
-
-                rightFmt.Alignment = StringAlignment.Far;
-                rightFmt.LineAlignment = StringAlignment.Center;
-                rightFmt.Trimming = StringTrimming.None;
-
-                if (shadowOffset > 0 && shadowColor.A > 0)
+                if (brush != null)
                 {
-                    Rectangle topShadow = new Rectangle(topRect.X + shadowOffset, topRect.Y + shadowOffset, topRect.Width, topRect.Height);
-                    Rectangle bottomShadow = new Rectangle(bottomRect.X + shadowOffset, bottomRect.Y + shadowOffset, bottomRect.Width, bottomRect.Height);
-                    using (SolidBrush shadowBrush = new SolidBrush(shadowColor))
-                    {
-                        g.DrawString(ArrowUp, font, shadowBrush, topShadow, leftFmt);
-                        g.DrawString(upText, font, shadowBrush, topShadow, rightFmt);
-                        g.DrawString(ArrowDown, font, shadowBrush, bottomShadow, leftFmt);
-                        g.DrawString(downText, font, shadowBrush, bottomShadow, rightFmt);
-                    }
+                    brush.Dispose();
                 }
-
-                using (SolidBrush textBrush = new SolidBrush(textColor))
-                using (SolidBrush upArrowBrush = new SolidBrush(upArrowColor))
-                using (SolidBrush downArrowBrush = new SolidBrush(downArrowColor))
-                {
-                    g.DrawString(ArrowUp, font, upArrowBrush, topRect, leftFmt);
-                    g.DrawString(upText, font, textBrush, topRect, rightFmt);
-
-                    g.DrawString(ArrowDown, font, downArrowBrush, bottomRect, leftFmt);
-                    g.DrawString(downText, font, textBrush, bottomRect, rightFmt);
-                }
+                brush = new SolidBrush(targetColor);
+                cachedColor = targetColor;
             }
+            return brush;
         }
     }
 }

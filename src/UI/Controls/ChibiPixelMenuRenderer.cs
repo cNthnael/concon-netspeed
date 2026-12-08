@@ -241,7 +241,7 @@ namespace ConCon.UI.Controls
             }
             else if (isCredit)
             {
-                e.TextColor = e.Item.Selected ? _palette.Text : BlendColor(_palette.Text, _palette.Background, 0.75f);
+                e.TextColor = e.Item.Selected ? _palette.Text : ChibiPixelArt.BlendColor(_palette.Text, _palette.Background, 0.75f);
             }
             else
             {
@@ -260,14 +260,6 @@ namespace ConCon.UI.Controls
             {
                 base.OnRenderItemText(e);
             }
-        }
-
-        private static Color BlendColor(Color fg, Color bg, float alpha)
-        {
-            int r = (int)Math.Round(fg.R * alpha + bg.R * (1.0f - alpha));
-            int g = (int)Math.Round(fg.G * alpha + bg.G * (1.0f - alpha));
-            int b = (int)Math.Round(fg.B * alpha + bg.B * (1.0f - alpha));
-            return Color.FromArgb(255, r, g, b);
         }
     }
 }

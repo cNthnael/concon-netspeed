@@ -40,6 +40,12 @@ namespace ConCon.Diagnostics
                 AssertEqual("0.00 Mbps", NetworkMonitor.FormatSpeed(0, SpeedUnit.Mbps));
                 AssertEqual("0.10 Mbps", NetworkMonitor.FormatSpeed(12500, SpeedUnit.Mbps));
                 AssertEqual("150.0 Mbps", NetworkMonitor.FormatSpeed(125000.0 * 150.0, SpeedUnit.Mbps));
+
+                AssertEqual("0 B", NetworkMonitor.FormatBytes(0));
+                AssertEqual("512 B", NetworkMonitor.FormatBytes(512));
+                AssertEqual("1.5 KB", NetworkMonitor.FormatBytes(1536));
+                AssertEqual("2.0 MB", NetworkMonitor.FormatBytes(2L * 1024L * 1024L));
+                AssertEqual("1.50 GB", NetworkMonitor.FormatBytes((1024L * 1024L * 1024L * 3L) / 2L));
             }, lines);
 
             List<AdapterInfo> adapters = null;
@@ -73,12 +79,17 @@ namespace ConCon.Diagnostics
 
             allPassed &= Check("Sample & Adapter Switch", delegate
             {
+                lines.Add(string.Format("  Runtime arch: {0}", IntPtr.Size == 4 ? "x86" : "x64"));
+
                 NetworkMonitor monitor = new NetworkMonitor();
                 monitor.Sample(AppConfig.AutoAdapterId);
-                Thread.Sleep(300);
+                Thread.Sleep(250);
                 SpeedSample s2 = monitor.Sample(AppConfig.AutoAdapterId);
+                Thread.Sleep(150);
+                SpeedSample s3Fast = monitor.Sample(AppConfig.AutoAdapterId);
 
-                if (s2.UploadBytesPerSec < 0 || s2.DownloadBytesPerSec < 0)
+                if (s2.UploadBytesPerSec < 0 || s2.DownloadBytesPerSec < 0 ||
+                    s3Fast.UploadBytesPerSec < 0 || s3Fast.DownloadBytesPerSec < 0)
                 {
                     throw new InvalidOperationException("Negative speed reported.");
                 }
@@ -88,6 +99,34 @@ namespace ConCon.Diagnostics
                     s2.IsConnected,
                     NetworkMonitor.FormatSpeed(s2.UploadBytesPerSec, SpeedUnit.KBps),
                     NetworkMonitor.FormatSpeed(s2.DownloadBytesPerSec, SpeedUnit.KBps)));
+
+                if (s2.IsConnected && !string.IsNullOrEmpty(s2.AdapterId))
+                {
+                    NetworkInterface[] nics = NetworkInterface.GetAllNetworkInterfaces();
+                    for (int ni = 0; ni < nics.Length; ni++)
+                    {
+                        if (string.Equals(nics[ni].Id, s2.AdapterId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            uint ifIdx = NetworkMonitor.TryGetInterfaceIndex(nics[ni]);
+                            long ifSent;
+                            long ifRecv;
+                            int operStatus;
+                            if (ifIdx == 0 || !NetworkMonitor.TryReadIfEntry(ifIdx, out ifSent, out ifRecv, out operStatus))
+                            {
+                                throw new InvalidOperationException("GetIfEntry2 failed on active adapter index " + ifIdx);
+                            }
+                            if (operStatus != NativeMethods.IF_OPER_STATUS_UP)
+                            {
+                                throw new InvalidOperationException("Unexpected GetIfEntry2 OperStatus: " + operStatus);
+                            }
+                            IPInterfaceStatistics ipStats = nics[ni].GetIPStatistics();
+                            long diffRecv = Math.Abs(ifRecv - ipStats.BytesReceived);
+                            long diffSent = Math.Abs(ifSent - ipStats.BytesSent);
+                            lines.Add(string.Format("  GetIfEntry2 ok: idx={0} inDelta={1}B outDelta={2}B", ifIdx, diffRecv, diffSent));
+                            break;
+                        }
+                    }
+                }
 
                 if (adapters != null && adapters.Count > 0)
                 {
@@ -344,6 +383,24 @@ namespace ConCon.Diagnostics
                                 throw new InvalidOperationException("Classic credit item ForeColor was not dimmed.");
                             }
                         }
+
+                        ToolStripMenuItem refreshMenu = null;
+                        for (int idx = 0; idx < count; idx++)
+                        {
+                            ToolStripMenuItem candidate = session.Menu.Items[idx] as ToolStripMenuItem;
+                            if (candidate != null && string.Equals(candidate.Text, "Refresh", StringComparison.Ordinal))
+                            {
+                                refreshMenu = candidate;
+                                break;
+                            }
+                        }
+                        if (refreshMenu == null || refreshMenu.DropDownItems.Count != 3)
+                        {
+                            throw new InvalidOperationException("Refresh submenu missing or does not contain 3 items.");
+                        }
+                        AssertEqual("0.5s (Fast)", refreshMenu.DropDownItems[0].Text);
+                        AssertEqual("1s (Default)", refreshMenu.DropDownItems[1].Text);
+                        AssertEqual("2s (Saver)", refreshMenu.DropDownItems[2].Text);
                     }
                 }
             }, lines);

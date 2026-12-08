@@ -194,6 +194,13 @@ namespace ConCon.UI
             theme.ApplySubMenuStyle(themeMenu.DropDown, isLightTaskbar, dpiScale, ownedResources);
             menu.Items.Add(themeMenu);
 
+            ToolStripMenuItem refreshMenu = CreateItem("Refresh", MenuItemKind.Normal, theme);
+            AddRefreshItem(refreshMenu, config, theme, "0.5s (Fast)", 500, onConfigChanged);
+            AddRefreshItem(refreshMenu, config, theme, "1s (Default)", 1000, onConfigChanged);
+            AddRefreshItem(refreshMenu, config, theme, "2s (Saver)", 2000, onConfigChanged);
+            theme.ApplySubMenuStyle(refreshMenu.DropDown, isLightTaskbar, dpiScale, ownedResources);
+            menu.Items.Add(refreshMenu);
+
             bool startupEnabled = StartupManager.IsEnabled();
             ToolStripMenuItem startupItem = CreateItem("Start with Windows", MenuItemKind.Normal, theme);
             startupItem.Checked = startupEnabled;
@@ -316,6 +323,31 @@ namespace ConCon.UI
                 if (config.Theme != mode)
                 {
                     config.Theme = mode;
+                    config.Save();
+                    if (onConfigChanged != null)
+                    {
+                        onConfigChanged();
+                    }
+                }
+            };
+            parentMenu.DropDownItems.Add(item);
+        }
+
+        private static void AddRefreshItem(
+            ToolStripMenuItem parentMenu,
+            AppConfig config,
+            IWidgetTheme activeTheme,
+            string label,
+            int refreshMs,
+            Action onConfigChanged)
+        {
+            ToolStripMenuItem item = CreateItem(label, MenuItemKind.Normal, activeTheme);
+            item.Checked = (config.RefreshMs == refreshMs);
+            item.Click += delegate
+            {
+                if (config.RefreshMs != refreshMs)
+                {
+                    config.RefreshMs = refreshMs;
                     config.Save();
                     if (onConfigChanged != null)
                     {

@@ -10,9 +10,26 @@ namespace ConCon.UI.Themes
 {
     internal sealed class ClassicTheme : IWidgetTheme
     {
+        private Font _cachedFont;
+        private float _cachedFontSizePx;
+
         public ThemeMode Mode
         {
             get { return ThemeMode.Classic; }
+        }
+
+        private Font GetOrCreateFont(float fontSizePx)
+        {
+            if (_cachedFont == null || Math.Abs(_cachedFontSizePx - fontSizePx) > 0.01f)
+            {
+                if (_cachedFont != null)
+                {
+                    _cachedFont.Dispose();
+                }
+                _cachedFont = EmbeddedFonts.CreateClassicFont(fontSizePx, FontStyle.Regular);
+                _cachedFontSizePx = fontSizePx;
+            }
+            return _cachedFont;
         }
 
         public ReadoutMetrics MeasureReadout(
@@ -30,18 +47,14 @@ namespace ConCon.UI.Themes
             ReadoutMetrics m = new ReadoutMetrics();
             m.FontSizePx = fontSizePx;
 
-            using (Font font = EmbeddedFonts.CreateClassicFont(fontSizePx, FontStyle.Regular))
-            {
-                int w;
-                int h;
-                int lh;
-                ReadoutTextRenderer.Measure(font, dpiScale, barThickness, sampleText, upText, downText, 0, out w, out h, out lh);
-                m.WidgetWidth = w;
-                m.WidgetHeight = h;
-                m.LineHeight = lh;
-                m.ContentWidth = w;
-                m.ContentHeight = h;
-            }
+            Font font = GetOrCreateFont(fontSizePx);
+            int w;
+            int h;
+            int lh;
+            ReadoutTextRenderer.Measure(font, dpiScale, barThickness, sampleText, upText, downText, out w, out h, out lh);
+            m.WidgetWidth = w;
+            m.WidgetHeight = h;
+            m.LineHeight = lh;
 
             return m;
         }
@@ -70,22 +83,18 @@ namespace ConCon.UI.Themes
             float fontSizePx = (metrics != null && metrics.FontSizePx > 0) ? metrics.FontSizePx : 9.0f;
             // rave was here. classic never dies.
 
-            using (Font font = EmbeddedFonts.CreateClassicFont(fontSizePx, FontStyle.Regular))
-            {
-                ReadoutTextRenderer.Draw(
-                    g,
-                    font,
-                    widgetSize,
-                    dpiScale,
-                    lineHeight,
-                    upText,
-                    downText,
-                    textColor,
-                    upArrowColor,
-                    downArrowColor,
-                    Color.Empty,
-                    0);
-            }
+            Font font = GetOrCreateFont(fontSizePx);
+            ReadoutTextRenderer.Draw(
+                g,
+                font,
+                widgetSize,
+                dpiScale,
+                lineHeight,
+                upText,
+                downText,
+                textColor,
+                upArrowColor,
+                downArrowColor);
         }
 
         public SliderStyle GetSliderStyle(bool isLightTaskbar)
@@ -135,16 +144,8 @@ namespace ConCon.UI.Themes
         {
             if (kind == MenuItemKind.Credit)
             {
-                item.ForeColor = BlendColor(SystemColors.MenuText, SystemColors.Menu, 0.75f);
+                item.ForeColor = ChibiPixelArt.BlendColor(SystemColors.MenuText, SystemColors.Menu, 0.75f);
             }
-        }
-
-        private static Color BlendColor(Color fg, Color bg, float alpha)
-        {
-            int r = (int)Math.Round(fg.R * alpha + bg.R * (1.0f - alpha));
-            int g = (int)Math.Round(fg.G * alpha + bg.G * (1.0f - alpha));
-            int b = (int)Math.Round(fg.B * alpha + bg.B * (1.0f - alpha));
-            return Color.FromArgb(255, r, g, b);
         }
     }
 }

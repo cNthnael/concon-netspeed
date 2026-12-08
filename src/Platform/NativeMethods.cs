@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace ConCon.Platform
@@ -38,8 +39,28 @@ namespace ConCon.Platform
         public const byte AC_SRC_OVER = 0x00;
         public const byte AC_SRC_ALPHA = 0x01;
         public const uint ULW_ALPHA = 0x00000002;
+        public const int IF_OPER_STATUS_UP = 1;
 
         public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
+
+        [StructLayout(LayoutKind.Explicit, Size = 1352)]
+        public struct MIB_IF_ROW2
+        {
+            [FieldOffset(0)]
+            public ulong InterfaceLuid;
+
+            [FieldOffset(8)]
+            public uint InterfaceIndex;
+
+            [FieldOffset(1156)]
+            public int OperStatus;
+
+            [FieldOffset(1208)]
+            public ulong InOctets;
+
+            [FieldOffset(1280)]
+            public ulong OutOctets;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -251,5 +272,26 @@ namespace ConCon.Platform
 
         [DllImport("gdi32.dll")]
         public static extern bool DeleteObject(IntPtr hObject);
+
+        [DllImport("iphlpapi.dll")]
+        public static extern uint GetIfEntry2(ref MIB_IF_ROW2 row);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+        public static void TrimWorkingSet()
+        {
+            try
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                using (Process proc = Process.GetCurrentProcess())
+                {
+                    SetProcessWorkingSetSize(proc.Handle, new IntPtr(-1), new IntPtr(-1));
+                }
+            }
+            catch
+            {
+            }
+        }
     }
 }

@@ -87,23 +87,33 @@ namespace ConCon.Core
 
         public static string GetDefaultPath()
         {
-            string localPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini");
+            string localPath = GetLocalPath();
             if (File.Exists(localPath))
             {
                 return localPath;
             }
 
-            string appDataDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ConCon");
-            string appDataPath = Path.Combine(appDataDir, "settings.ini");
-
-            if (CanWriteToDirectory(AppDomain.CurrentDomain.BaseDirectory))
+            string fallbackPath = GetFallbackPath();
+            if (File.Exists(fallbackPath))
             {
-                return localPath;
+                return fallbackPath;
             }
 
-            return appDataPath;
+            return localPath;
+        }
+
+        private static string GetLocalPath()
+        {
+            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini");
+        }
+
+        private static string GetFallbackPath()
+        {
+            return Path.Combine(
+                Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "ConCon"),
+                "settings.ini");
         }
 
         public static AppConfig Load()
@@ -255,18 +265,12 @@ namespace ConCon.Core
 
         public void Save()
         {
-            string primary = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini");
-            if (TrySaveTo(primary))
+            if (TrySaveTo(GetLocalPath()))
             {
                 return;
             }
 
-            string fallback = Path.Combine(
-                Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ConCon"),
-                "settings.ini");
-            TrySaveTo(fallback);
+            TrySaveTo(GetFallbackPath());
         }
 
         public bool SaveTo(string path)
@@ -297,26 +301,6 @@ namespace ConCon.Core
                 sb.AppendLine("Theme=" + Theme.ToString());
 
                 File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static bool CanWriteToDirectory(string dir)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
-                {
-                    return false;
-                }
-
-                string probe = Path.Combine(dir, ".concon_write_probe_" + Guid.NewGuid().ToString("N"));
-                File.WriteAllText(probe, string.Empty);
-                File.Delete(probe);
                 return true;
             }
             catch

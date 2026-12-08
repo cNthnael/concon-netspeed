@@ -1,9 +1,11 @@
 using System;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
 using System.Windows.Forms;
 using ConCon.Core;
 using ConCon.Platform;
 using ConCon.UI;
+using Microsoft.Win32;
 
 namespace ConCon
 {
@@ -17,6 +19,7 @@ namespace ConCon
         private readonly TaskbarWatcherForm _watcher;
         private readonly TaskbarWidgetForm _widget;
         private readonly Timer _timer;
+        private Timer _startupTrimTimer;
         private bool _disposed;
 
         public AppController()
@@ -38,6 +41,74 @@ namespace ConCon
             _timer.Interval = _config.RefreshMs;
             _timer.Tick += OnTimerTick;
             _timer.Start();
+
+            _startupTrimTimer = new Timer();
+            _startupTrimTimer.Interval = 3000;
+            _startupTrimTimer.Tick += OnStartupTrimTick;
+            _startupTrimTimer.Start();
+
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+            NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+        }
+
+        private void OnStartupTrimTick(object sender, EventArgs e)
+        {
+            if (_startupTrimTimer != null)
+            {
+                _startupTrimTimer.Stop();
+                _startupTrimTimer.Dispose();
+                _startupTrimTimer = null;
+            }
+            NativeMethods.TrimWorkingSet();
+        }
+
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Resume)
+            {
+                InvokeOnUiThread(delegate
+                {
+                    _monitor.Reset();
+                    _stabilityTracker.Reset();
+                    _widget.ForceRedock();
+                    TickSample();
+                });
+            }
+        }
+
+        private void OnNetworkAvailabilityChanged(object sender, NetworkAvailabilityEventArgs e)
+        {
+            InvalidateAdapterCacheAsync();
+        }
+
+        private void OnNetworkAddressChanged(object sender, EventArgs e)
+        {
+            InvalidateAdapterCacheAsync();
+        }
+
+        private void InvalidateAdapterCacheAsync()
+        {
+            InvokeOnUiThread(delegate
+            {
+                _monitor.InvalidateAdapterCache();
+            });
+        }
+
+        private void InvokeOnUiThread(Action action)
+        {
+            if (_disposed || action == null || _watcher == null || _watcher.IsDisposed || !_watcher.IsHandleCreated)
+            {
+                return;
+            }
+
+            try
+            {
+                _watcher.BeginInvoke(action);
+            }
+            catch
+            {
+            }
         }
 
         private void OnTimerTick(object sender, EventArgs e)
@@ -70,6 +141,10 @@ namespace ConCon
 
         private void OnConfigChanged()
         {
+            if (_timer != null && _timer.Interval != _config.RefreshMs)
+            {
+                _timer.Interval = _config.RefreshMs;
+            }
             _monitor.Reset();
             _stabilityTracker.Reset();
             _widget.DismissMascot();
@@ -92,6 +167,15 @@ namespace ConCon
             if (!_disposed && disposing)
             {
                 _disposed = true;
+                SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+                NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+                NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
+                if (_startupTrimTimer != null)
+                {
+                    _startupTrimTimer.Stop();
+                    _startupTrimTimer.Dispose();
+                    _startupTrimTimer = null;
+                }
                 if (_timer != null)
                 {
                     _timer.Stop();

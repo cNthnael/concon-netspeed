@@ -10,34 +10,53 @@ namespace ConCon.Rendering
         private const string PixelFontRelativePath = @"assets\fonts\DotGothic16-Regular.ttf";
         private const string ClassicFontRelativePath = @"assets\fonts\IBMPlexMono-Regular.ttf";
 
-        private static readonly PrivateFontCollection PixelCollection = new PrivateFontCollection();
-        private static readonly PrivateFontCollection ClassicCollection = new PrivateFontCollection();
-
-        private static readonly FontFamily _pixelFamily = LoadFamily(PixelCollection, PixelFontRelativePath);
-        private static readonly FontFamily _classicFamily = LoadFamily(ClassicCollection, ClassicFontRelativePath);
+        private static readonly object SyncLock = new object();
+        private static PrivateFontCollection _pixelCollection;
+        private static PrivateFontCollection _classicCollection;
+        private static FontFamily _pixelFamily;
+        private static FontFamily _classicFamily;
+        private static bool _pixelLoaded;
+        private static bool _classicLoaded;
 
         public static bool IsCustomPixelFontLoaded
         {
-            get { return _pixelFamily != null; }
+            get
+            {
+                EnsurePixelLoaded();
+                return _pixelFamily != null;
+            }
         }
 
         public static bool IsCustomClassicFontLoaded
         {
-            get { return _classicFamily != null; }
+            get
+            {
+                EnsureClassicLoaded();
+                return _classicFamily != null;
+            }
         }
 
         public static string PixelFamilyName
         {
-            get { return _pixelFamily != null ? _pixelFamily.Name : "Consolas"; }
+            get
+            {
+                EnsurePixelLoaded();
+                return _pixelFamily != null ? _pixelFamily.Name : "Consolas";
+            }
         }
 
         public static string ClassicFamilyName
         {
-            get { return _classicFamily != null ? _classicFamily.Name : "Segoe UI"; }
+            get
+            {
+                EnsureClassicLoaded();
+                return _classicFamily != null ? _classicFamily.Name : "Segoe UI";
+            }
         }
 
         public static Font CreatePixelFont(float sizePx, FontStyle style)
         {
+            EnsurePixelLoaded();
             FontFamily fam = _pixelFamily != null ? _pixelFamily : FontFamily.GenericMonospace;
             FontStyle resolved = fam.IsStyleAvailable(style) ? style : FontStyle.Regular;
             return new Font(fam, Math.Max(6.0f, sizePx), resolved, GraphicsUnit.Pixel);
@@ -45,9 +64,46 @@ namespace ConCon.Rendering
 
         public static Font CreateClassicFont(float sizePx, FontStyle style)
         {
+            EnsureClassicLoaded();
             FontFamily fam = _classicFamily != null ? _classicFamily : FontFamily.GenericSansSerif;
             FontStyle resolved = fam.IsStyleAvailable(style) ? style : FontStyle.Regular;
             return new Font(fam, Math.Max(6.0f, sizePx), resolved, GraphicsUnit.Pixel);
+        }
+
+        private static void EnsurePixelLoaded()
+        {
+            if (_pixelLoaded)
+            {
+                return;
+            }
+
+            lock (SyncLock)
+            {
+                if (!_pixelLoaded)
+                {
+                    _pixelCollection = new PrivateFontCollection();
+                    _pixelFamily = LoadFamily(_pixelCollection, PixelFontRelativePath);
+                    _pixelLoaded = true;
+                }
+            }
+        }
+
+        private static void EnsureClassicLoaded()
+        {
+            if (_classicLoaded)
+            {
+                return;
+            }
+
+            lock (SyncLock)
+            {
+                if (!_classicLoaded)
+                {
+                    _classicCollection = new PrivateFontCollection();
+                    _classicFamily = LoadFamily(_classicCollection, ClassicFontRelativePath);
+                    _classicLoaded = true;
+                }
+            }
         }
 
         private static FontFamily LoadFamily(PrivateFontCollection collection, string relativePath)

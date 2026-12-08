@@ -34,9 +34,26 @@ namespace ConCon.UI.Themes
             }
         }
 
+        private Font _cachedFont;
+        private float _cachedFontSizePx;
+
         public ThemeMode Mode
         {
             get { return ThemeMode.Pixel; }
+        }
+
+        private Font GetOrCreateFont(float fontSizePx)
+        {
+            if (_cachedFont == null || Math.Abs(_cachedFontSizePx - fontSizePx) > 0.01f)
+            {
+                if (_cachedFont != null)
+                {
+                    _cachedFont.Dispose();
+                }
+                _cachedFont = EmbeddedFonts.CreatePixelFont(fontSizePx, FontStyle.Regular);
+                _cachedFontSizePx = fontSizePx;
+            }
+            return _cachedFont;
         }
 
         public ReadoutMetrics MeasureReadout(
@@ -55,18 +72,14 @@ namespace ConCon.UI.Themes
             m.FontSizePx = fontSizePx;
             // rave was here.
 
-            using (Font font = EmbeddedFonts.CreatePixelFont(fontSizePx, FontStyle.Regular))
-            {
-                int w;
-                int h;
-                int lh;
-                ReadoutTextRenderer.Measure(font, dpiScale, barThickness, sampleText, upText, downText, 0, out w, out h, out lh);
-                m.WidgetWidth = w;
-                m.WidgetHeight = h;
-                m.LineHeight = lh;
-                m.ContentWidth = w;
-                m.ContentHeight = h;
-            }
+            Font font = GetOrCreateFont(fontSizePx);
+            int w;
+            int h;
+            int lh;
+            ReadoutTextRenderer.Measure(font, dpiScale, barThickness, sampleText, upText, downText, out w, out h, out lh);
+            m.WidgetWidth = w;
+            m.WidgetHeight = h;
+            m.LineHeight = lh;
 
             return m;
         }
@@ -94,22 +107,18 @@ namespace ConCon.UI.Themes
             int lineHeight = Math.Max(1, metrics != null ? metrics.LineHeight : 14);
             float fontSizePx = (metrics != null && metrics.FontSizePx > 0) ? metrics.FontSizePx : 10.0f;
 
-            using (Font font = EmbeddedFonts.CreatePixelFont(fontSizePx, FontStyle.Regular))
-            {
-                ReadoutTextRenderer.Draw(
-                    g,
-                    font,
-                    widgetSize,
-                    dpiScale,
-                    lineHeight,
-                    upText,
-                    downText,
-                    textColor,
-                    upArrowColor,
-                    downArrowColor,
-                    Color.Empty,
-                    0);
-            }
+            Font font = GetOrCreateFont(fontSizePx);
+            ReadoutTextRenderer.Draw(
+                g,
+                font,
+                widgetSize,
+                dpiScale,
+                lineHeight,
+                upText,
+                downText,
+                textColor,
+                upArrowColor,
+                downArrowColor);
         }
 
         public SliderStyle GetSliderStyle(bool isLightTaskbar)
