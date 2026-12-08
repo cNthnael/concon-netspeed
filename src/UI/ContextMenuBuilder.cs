@@ -76,7 +76,8 @@ namespace ConCon.UI
                 onConfigChanged,
                 onScalePreview,
                 onExitRequested,
-                false);
+                false,
+                null);
         }
 
         public static MenuSession Build(
@@ -89,18 +90,45 @@ namespace ConCon.UI
             Action onExitRequested,
             bool liveMascot)
         {
+            return Build(
+                config,
+                isLightTaskbar,
+                dpiScale,
+                activeAdapterName,
+                onConfigChanged,
+                onScalePreview,
+                onExitRequested,
+                liveMascot,
+                null);
+        }
+
+        public static MenuSession Build(
+            AppConfig config,
+            bool isLightTaskbar,
+            float dpiScale,
+            string activeAdapterName,
+            Action onConfigChanged,
+            Action<int> onScalePreview,
+            Action onExitRequested,
+            bool liveMascot,
+            Action onLogoTripleClick)
+        {
             IWidgetTheme theme = ThemeFactory.GetTheme(config.Theme);
             List<IDisposable> ownedResources = new List<IDisposable>();
             ContextMenuStrip menu = new ContextMenuStrip();
 
             ToolStripControlHost headerHost;
             theme.ApplyMenuStyle(menu, isLightTaskbar, dpiScale, activeAdapterName, ownedResources, out headerHost);
-            if (liveMascot && headerHost != null)
+            if (headerHost != null)
             {
                 ChibiMenuHeaderControl chibiHeader = headerHost.Control as ChibiMenuHeaderControl;
                 if (chibiHeader != null)
                 {
-                    chibiHeader.EnableLiveMode();
+                    chibiHeader.ConfigureHiddenToggle(config.QuietMode, onLogoTripleClick);
+                    if (liveMascot && !config.QuietMode)
+                    {
+                        chibiHeader.EnableLiveMode();
+                    }
                 }
             }
 

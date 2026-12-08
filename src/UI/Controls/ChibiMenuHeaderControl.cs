@@ -18,6 +18,10 @@ namespace ConCon.UI.Controls
         private Timer _animTimer;
         private int _elapsedMs;
         private MascotPose _pose = MascotPose.Neutral;
+        private bool _quietMode;
+        private Action _onLogoTripleClick;
+        private int _logoClickCount;
+        private int _lastLogoClickTick;
 
         public ChibiMenuHeaderControl(bool isLightTheme, float dpiScale, string adapterName, int minWidth)
         {
@@ -34,9 +38,33 @@ namespace ConCon.UI.Controls
             Size = new Size(w, h);
         }
 
+        internal bool IsQuietMode
+        {
+            get { return _quietMode; }
+        }
+
+        internal MascotPose CurrentPose
+        {
+            get { return _pose; }
+        }
+
+        public void ConfigureHiddenToggle(bool quietMode, Action onLogoTripleClick)
+        {
+            _quietMode = quietMode;
+            _onLogoTripleClick = onLogoTripleClick;
+
+            if (_quietMode)
+            {
+                StopLiveTimer();
+                _pose = MascotPose.Neutral;
+                _pose.Blink = true;
+                Invalidate();
+            }
+        }
+
         public void EnableLiveMode()
         {
-            if (_liveMode || IsDisposed)
+            if (_quietMode || _liveMode || IsDisposed)
             {
                 return;
             }
@@ -47,6 +75,74 @@ namespace ConCon.UI.Controls
             _animTimer.Interval = 100;
             _animTimer.Tick += OnAnimTick;
             _animTimer.Start();
+        }
+
+        private void StopLiveTimer()
+        {
+            _liveMode = false;
+            if (_animTimer != null)
+            {
+                _animTimer.Stop();
+                _animTimer.Dispose();
+                _animTimer = null;
+            }
+        }
+
+        private Rectangle GetMascotHitRect()
+        {
+            int padX = (int)Math.Round(6 * _dpiScale);
+            int mascotW = ChibiPixelArt.MascotWidth(_px);
+            int mascotH = ChibiPixelArt.MascotHeight(_px);
+            int mascotY = Math.Max(_liveMode ? (_px * 2) : 1, (Height - mascotH - _px) / 2);
+            return new Rectangle(padX - 2, mascotY - 2, mascotW + 4, mascotH + 4);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && GetMascotHitRect().Contains(e.Location))
+            {
+                RegisterLogoClick(Environment.TickCount);
+            }
+        }
+
+        internal bool RegisterLogoClick(int tickMs)
+        {
+            int maxGapMs = Math.Max(600, SystemInformation.DoubleClickTime + 150);
+            if (_logoClickCount > 0 && unchecked(tickMs - _lastLogoClickTick) <= maxGapMs)
+            {
+                _logoClickCount++;
+            }
+            else
+            {
+                _logoClickCount = 1;
+            }
+
+            _lastLogoClickTick = tickMs;
+            if (_logoClickCount >= 3)
+            {
+                _logoClickCount = 0;
+                _quietMode = !_quietMode;
+                if (_quietMode)
+                {
+                    StopLiveTimer();
+                    _pose = MascotPose.Neutral;
+                    _pose.Blink = true;
+                }
+                else
+                {
+                    _pose = MascotPose.Neutral;
+                }
+
+                Invalidate();
+                if (_onLogoTripleClick != null)
+                {
+                    _onLogoTripleClick();
+                }
+                return true;
+            }
+
+            return false;
         }
 
         private void OnAnimTick(object sender, EventArgs e)

@@ -121,7 +121,7 @@ namespace ConCon
             SpeedSample sample = _monitor.Sample(_config.AdapterId);
             _widget.UpdateSample(sample);
 
-            if (_stabilityTracker.Record(sample, _uptime.Elapsed.TotalSeconds))
+            if (!_config.QuietMode && _stabilityTracker.Record(sample, _uptime.Elapsed.TotalSeconds))
             {
                 MascotSpecies species = GetCurrentSpecies();
                 _chime.Play(species);

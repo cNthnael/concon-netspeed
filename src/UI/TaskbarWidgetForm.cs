@@ -430,7 +430,7 @@ namespace ConCon.UI
             DisposeActiveMenu();
 
             float dpiScale = _lastDpiScale > 0 ? _lastDpiScale : 1.0f;
-            bool liveMascot = DateTime.UtcNow <= _aliveUntilUtc;
+            bool liveMascot = (!_config.QuietMode && DateTime.UtcNow <= _aliveUntilUtc);
             _activeMenuSession = ContextMenuBuilder.Build(
                 _config,
                 _isLightTheme,
@@ -439,7 +439,8 @@ namespace ConCon.UI
                 _onConfigChanged,
                 OnScalePreview,
                 _onExitRequested,
-                liveMascot);
+                liveMascot,
+                OnLogoTripleClicked);
 
             MenuSession session = _activeMenuSession;
             session.Menu.Closed += delegate
@@ -465,6 +466,17 @@ namespace ConCon.UI
             };
 
             ContextMenuBuilder.ShowAtWidget(_activeMenuSession, this, _watcher.Handle);
+        }
+
+        private void OnLogoTripleClicked()
+        {
+            _config.QuietMode = !_config.QuietMode;
+            _config.Save();
+            if (_config.QuietMode)
+            {
+                _aliveUntilUtc = DateTime.MinValue;
+                DismissMascot();
+            }
         }
 
         private void OnScalePreview(int pct)

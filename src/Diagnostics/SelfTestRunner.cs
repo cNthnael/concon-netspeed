@@ -204,6 +204,27 @@ namespace ConCon.Diagnostics
                         {
                             throw new InvalidOperationException("Theme did not round-trip: " + expectedTheme);
                         }
+                        if (loaded.QuietMode)
+                        {
+                            throw new InvalidOperationException("Default QuietMode should be false.");
+                        }
+                        string savedText = File.ReadAllText(tempFile, Encoding.UTF8);
+                        if (savedText.IndexOf("QuietMode", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            throw new InvalidOperationException("Default INI should not emit QuietMode key.");
+                        }
+                    }
+
+                    AppConfig quietCfg = new AppConfig();
+                    quietCfg.QuietMode = true;
+                    if (!quietCfg.SaveTo(tempFile))
+                    {
+                        throw new InvalidOperationException("SaveTo failed for QuietMode.");
+                    }
+                    AppConfig quietLoaded = AppConfig.LoadFrom(tempFile);
+                    if (!quietLoaded.QuietMode)
+                    {
+                        throw new InvalidOperationException("QuietMode=true did not round-trip.");
                     }
                 }
                 finally
@@ -591,6 +612,50 @@ namespace ConCon.Diagnostics
                         g.Clear(Color.Transparent);
                         ChibiPixelArt.DrawMascot(g, 12, 12, 3, palette, poses[pi]);
                         AssertHasOpaquePixels(bmp, "MascotPose[" + pi + "]");
+                    }
+                }
+
+                // 10. Logo triple-click toggle & sleeping eyes state
+                int tripleToggleCount = 0;
+                using (ChibiMenuHeaderControl header = new ChibiMenuHeaderControl(false, 1.0f, "Wi-Fi", 188))
+                {
+                    header.ConfigureHiddenToggle(false, delegate
+                    {
+                        tripleToggleCount++;
+                    });
+
+                    // Slow clicks should not toggle
+                    if (header.RegisterLogoClick(0) || header.RegisterLogoClick(1200) || header.RegisterLogoClick(2400))
+                    {
+                        throw new InvalidOperationException("Slow clicks falsely triggered triple-click toggle.");
+                    }
+                    if (tripleToggleCount != 0 || header.IsQuietMode)
+                    {
+                        throw new InvalidOperationException("Slow clicks altered QuietMode state.");
+                    }
+
+                    // Rapid triple-click turns QuietMode ON (sleeping eyes)
+                    header.RegisterLogoClick(4000);
+                    header.RegisterLogoClick(4150);
+                    if (!header.RegisterLogoClick(4300))
+                    {
+                        throw new InvalidOperationException("Rapid triple-click did not trigger QuietMode toggle.");
+                    }
+                    if (tripleToggleCount != 1 || !header.IsQuietMode || !header.CurrentPose.Blink)
+                    {
+                        throw new InvalidOperationException("QuietMode ON state or sleeping eyes invalid.");
+                    }
+
+                    // Second rapid triple-click turns QuietMode OFF (eyes open)
+                    header.RegisterLogoClick(6000);
+                    header.RegisterLogoClick(6150);
+                    if (!header.RegisterLogoClick(6300))
+                    {
+                        throw new InvalidOperationException("Second triple-click did not trigger QuietMode toggle.");
+                    }
+                    if (tripleToggleCount != 2 || header.IsQuietMode || header.CurrentPose.Blink)
+                    {
+                        throw new InvalidOperationException("QuietMode OFF state invalid.");
                     }
                 }
             }, lines);

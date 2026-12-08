@@ -17,6 +17,7 @@ namespace ConCon.Core
         private int _refreshMs;
         private int _scalePercent;
         private ThemeMode _theme;
+        private bool _quietMode;
 
         public AppConfig()
         {
@@ -25,6 +26,7 @@ namespace ConCon.Core
             _refreshMs = 1000;
             _scalePercent = DefaultScalePercent;
             _theme = ThemeMode.Pixel;
+            _quietMode = false;
         }
 
         public string AdapterId
@@ -83,6 +85,12 @@ namespace ConCon.Core
         {
             get { return _theme; }
             set { _theme = value; }
+        }
+
+        public bool QuietMode
+        {
+            get { return _quietMode; }
+            set { _quietMode = value; }
         }
 
         public static string GetDefaultPath()
@@ -213,6 +221,22 @@ namespace ConCon.Core
                             config.Theme = ThemeMode.Pixel;
                         }
                     }
+                    else if (string.Equals(key, "QuietMode", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool parsedQuiet;
+                        if (val == "1")
+                        {
+                            config.QuietMode = true;
+                        }
+                        else if (val == "0")
+                        {
+                            config.QuietMode = false;
+                        }
+                        else if (bool.TryParse(val, out parsedQuiet))
+                        {
+                            config.QuietMode = parsedQuiet;
+                        }
+                    }
                 }
                 //rave was here.
 
@@ -299,6 +323,10 @@ namespace ConCon.Core
                 sb.AppendLine("RefreshMs=" + RefreshMs.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("ScalePercent=" + ScalePercent.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("Theme=" + Theme.ToString());
+                if (QuietMode)
+                {
+                    sb.AppendLine("QuietMode=1");
+                }
 
                 File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
                 return true;
