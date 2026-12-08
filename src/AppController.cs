@@ -52,20 +52,27 @@ namespace ConCon
 
             if (_stabilityTracker.Record(sample, _uptime.Elapsed.TotalSeconds))
             {
-                _chime.PlayBark();
-                _widget.WakeMascot(OnMascotPetted);
+                MascotSpecies species = GetCurrentSpecies();
+                _chime.Play(species);
+                _widget.WakeMascot(species, OnMascotPetted);
             }
+        }
+
+        private MascotSpecies GetCurrentSpecies()
+        {
+            return (_config.Theme == ThemeMode.Classic) ? MascotSpecies.Cat : MascotSpecies.Dog;
         }
 
         private void OnMascotPetted()
         {
-            _chime.PlayBark();
+            _chime.Play(GetCurrentSpecies());
         }
 
         private void OnConfigChanged()
         {
             _monitor.Reset();
             _stabilityTracker.Reset();
+            _widget.DismissMascot();
             TickSample();
         }
 

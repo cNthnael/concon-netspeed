@@ -363,37 +363,112 @@ namespace ConCon.Diagnostics
                     }
                 }
 
-                // 2. Slow non-zero (4096 B/s): false until t=5, true at t=5, cooldown suppresses t=6..12
-                SampleStabilityTracker slowTracker = new SampleStabilityTracker();
-                for (int t = 0; t < 5; t++)
+                // 2. Idle trickle (5 KB/s, 10s, NO prior active burst) should never trigger
+                SampleStabilityTracker trickleTracker = new SampleStabilityTracker();
+                for (int t = 0; t <= 10; t++)
                 {
                     SpeedSample s = new SpeedSample();
                     s.IsConnected = true;
-                    s.DownloadBytesPerSec = 4096.0;
-                    if (slowTracker.Record(s, t))
+                    s.DownloadBytesPerSec = 5.0 * 1024.0;
+                    if (trickleTracker.Record(s, t))
+                    {
+                        throw new InvalidOperationException("Triggered on idle trickle at t=" + t);
+                    }
+                }
+
+                // 3. Active burst (150 KB/s at t=0..1) followed by slow crawl (8 KB/s):
+                //    false at t=2..6 (< 5s from t=2), true at t=7 (5s held)
+                SampleStabilityTracker slowTracker = new SampleStabilityTracker();
+                for (int t = 0; t <= 1; t++)
+                {
+                    SpeedSample burst = new SpeedSample();
+                    burst.IsConnected = true;
+                    burst.DownloadBytesPerSec = 150.0 * 1024.0;
+                    if (slowTracker.Record(burst, t))
+                    {
+                        throw new InvalidOperationException("Triggered during initial burst at t=" + t);
+                    }
+                }
+                for (int t = 2; t <= 6; t++)
+                {
+                    SpeedSample crawl = new SpeedSample();
+                    crawl.IsConnected = true;
+                    crawl.DownloadBytesPerSec = 8.0 * 1024.0;
+                    if (slowTracker.Record(crawl, t))
                     {
                         throw new InvalidOperationException("Triggered slow too early at t=" + t);
                     }
                 }
-                SpeedSample slowAtFive = new SpeedSample();
-                slowAtFive.IsConnected = true;
-                slowAtFive.DownloadBytesPerSec = 4096.0;
-                if (!slowTracker.Record(slowAtFive, 5.0))
+                SpeedSample slowAtSeven = new SpeedSample();
+                slowAtSeven.IsConnected = true;
+                slowAtSeven.DownloadBytesPerSec = 8.0 * 1024.0;
+                if (!slowTracker.Record(slowAtSeven, 7.0))
                 {
-                    throw new InvalidOperationException("Slow streak did not trigger at 5s.");
+                    throw new InvalidOperationException("Post-burst slow crawl did not trigger at t=7.");
                 }
-                for (int t = 6; t <= 12; t++)
+
+                // 4. Edge-trigger hysteresis: remaining at 8 KB/s even past 300s cooldown never re-fires
+                for (int t = 8; t <= 350; t++)
                 {
-                    SpeedSample s = new SpeedSample();
-                    s.IsConnected = true;
-                    s.DownloadBytesPerSec = 4096.0;
-                    if (slowTracker.Record(s, t))
+                    SpeedSample stillSlow = new SpeedSample();
+                    stillSlow.IsConnected = true;
+                    stillSlow.DownloadBytesPerSec = 8.0 * 1024.0;
+                    if (slowTracker.Record(stillSlow, t))
                     {
-                        throw new InvalidOperationException("Cooldown failed to suppress trigger at t=" + t);
+                        throw new InvalidOperationException("Re-fired while still in same slow episode at t=" + t);
                     }
                 }
 
-                // 3. Constant speed (~2.5 MB/s +/- 2%): false < 5s, true at 5s
+                // 5. Exit condition (0 B/s for 4s at t=351..354), then new burst (t=355), then slow crawl (t=356..361) -> re-arms and fires
+                for (int t = 351; t <= 354; t++)
+                {
+                    SpeedSample idleExit = new SpeedSample();
+                    idleExit.IsConnected = true;
+                    idleExit.DownloadBytesPerSec = 0.0;
+                    if (slowTracker.Record(idleExit, t))
+                    {
+                        throw new InvalidOperationException("Unexpected trigger during idle exit at t=" + t);
+                    }
+                }
+                SpeedSample secondBurst = new SpeedSample();
+                secondBurst.IsConnected = true;
+                secondBurst.DownloadBytesPerSec = 150.0 * 1024.0;
+                if (slowTracker.Record(secondBurst, 355.0))
+                {
+                    throw new InvalidOperationException("Unexpected trigger on second burst.");
+                }
+                for (int t = 356; t <= 360; t++)
+                {
+                    SpeedSample crawl2 = new SpeedSample();
+                    crawl2.IsConnected = true;
+                    crawl2.DownloadBytesPerSec = 8.0 * 1024.0;
+                    if (slowTracker.Record(crawl2, t))
+                    {
+                        throw new InvalidOperationException("Re-armed slow crawl fired early at t=" + t);
+                    }
+                }
+                SpeedSample crawl2Trigger = new SpeedSample();
+                crawl2Trigger.IsConnected = true;
+                crawl2Trigger.DownloadBytesPerSec = 8.0 * 1024.0;
+                if (!slowTracker.Record(crawl2Trigger, 361.0))
+                {
+                    throw new InvalidOperationException("Slow tracker failed to re-arm after exit + burst.");
+                }
+
+                // 6. Low constant chatter (10 KB/s without burst) never triggers
+                SampleStabilityTracker lowConstTracker = new SampleStabilityTracker();
+                for (int t = 0; t <= 10; t++)
+                {
+                    SpeedSample s = new SpeedSample();
+                    s.IsConnected = true;
+                    s.DownloadBytesPerSec = 10.0 * 1024.0;
+                    if (lowConstTracker.Record(s, t))
+                    {
+                        throw new InvalidOperationException("Triggered on low constant chatter at t=" + t);
+                    }
+                }
+
+                // 7. Real constant transfer (2.5 MB/s +/- 2%): false < 5s, true at 5s
                 SampleStabilityTracker constTracker = new SampleStabilityTracker();
                 double[] constOffsets = new double[] { 1.00, 1.01, 0.99, 1.02, 0.98, 1.01 };
                 for (int t = 0; t < 5; t++)
@@ -414,62 +489,42 @@ namespace ConCon.Diagnostics
                     throw new InvalidOperationException("Constant streak did not trigger at 5s.");
                 }
 
-                // 4. Varying speeds above slow threshold: never triggers
-                SampleStabilityTracker varyTracker = new SampleStabilityTracker();
-                double[] varyKb = new double[] { 100.0, 600.0, 200.0, 900.0, 300.0, 1200.0, 450.0, 1500.0 };
-                for (int t = 0; t < varyKb.Length; t++)
+                // 8. Bark and Meow WAV headers and audio energy
+                byte[][] audioClips = new byte[][] { ChimePlayer.BuildBarkWav(), ChimePlayer.BuildMeowWav() };
+                for (int ci = 0; ci < audioClips.Length; ci++)
                 {
-                    SpeedSample s = new SpeedSample();
-                    s.IsConnected = true;
-                    s.DownloadBytesPerSec = varyKb[t] * 1024.0;
-                    if (varyTracker.Record(s, t))
+                    byte[] wav = audioClips[ci];
+                    if (wav == null || wav.Length <= 1000)
                     {
-                        throw new InvalidOperationException("Triggered on varying speed at t=" + t);
+                        throw new InvalidOperationException("WAV buffer is unexpectedly small for clip " + ci);
+                    }
+                    AssertEqual("RIFF", Encoding.ASCII.GetString(wav, 0, 4));
+                    AssertEqual("WAVE", Encoding.ASCII.GetString(wav, 8, 4));
+
+                    long energy = 0;
+                    for (int idx = 44; idx + 1 < wav.Length; idx += 2)
+                    {
+                        short sampleVal = BitConverter.ToInt16(wav, idx);
+                        energy += Math.Abs((int)sampleVal);
+                    }
+                    if (energy == 0)
+                    {
+                        throw new InvalidOperationException("WAV clip " + ci + " contains zero audio energy.");
                     }
                 }
 
-                // 5. Bark WAV header and sample energy
-                byte[] wav = ChimePlayer.BuildBarkWav();
-                if (wav == null || wav.Length <= 1000)
-                {
-                    throw new InvalidOperationException("Bark WAV buffer is unexpectedly small.");
-                }
-                string riff = Encoding.ASCII.GetString(wav, 0, 4);
-                string wave = Encoding.ASCII.GetString(wav, 8, 4);
-                AssertEqual("RIFF", riff);
-                AssertEqual("WAVE", wave);
-
-                long energy = 0;
-                for (int idx = 44; idx + 1 < wav.Length; idx += 2)
-                {
-                    short sampleVal = BitConverter.ToInt16(wav, idx);
-                    energy += Math.Abs((int)sampleVal);
-                }
-                if (energy == 0)
-                {
-                    throw new InvalidOperationException("Bark WAV contains zero audio energy.");
-                }
-
-                // 6. Animated MascotPose rendering
+                // 9. Animated Dog and Cat MascotPose rendering
                 ChibiPalette palette = ChibiPalette.ForTheme(false);
-                MascotPose[] poses = new MascotPose[4];
-                poses[0].EyeOffsetX = -1;
-                poses[0].EyeOffsetY = -1;
-                poses[0].TongueLevel = 1;
-                poses[0].LeftEarShift = -1;
-                poses[0].RightEarShift = 1;
-
-                poses[1].EyeOffsetX = 1;
-                poses[1].EyeOffsetY = 1;
-                poses[1].TongueLevel = 2;
-                poses[1].LeftEarShift = 1;
-                poses[1].RightEarShift = -1;
-
-                poses[2].Blink = true;
-                poses[2].HeadBobY = -1;
-                poses[2].ShowHeart = true;
-
-                poses[3] = MascotPose.ComputeAlivePose(100, 400, new Point(100, 100), new Point(200, 50));
+                MascotPose[] poses = new MascotPose[6];
+                poses[0] = MascotPose.ComputeAlivePose(100, 400, new Point(100, 100), new Point(200, 50), MascotSpecies.Dog);
+                poses[1] = MascotPose.ComputeAlivePose(2000, 0, new Point(100, 100), new Point(40, 160), MascotSpecies.Dog);
+                poses[2] = MascotPose.ComputeAlivePose(100, 450, new Point(100, 100), new Point(200, 50), MascotSpecies.Cat);
+                poses[3] = MascotPose.ComputeAlivePose(2000, 0, new Point(100, 100), new Point(40, 160), MascotSpecies.Cat);
+                poses[4] = poses[3];
+                poses[4].Blink = true;
+                poses[5].Species = MascotSpecies.Cat;
+                poses[5].HappySquint = true;
+                poses[5].MeowOpen = true;
 
                 for (int pi = 0; pi < poses.Length; pi++)
                 {

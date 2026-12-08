@@ -1,14 +1,18 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using ConCon.Core;
 
 namespace ConCon.Rendering
 {
     internal struct MascotPose
     {
+        public MascotSpecies Species;
         public int EyeOffsetX;
         public int EyeOffsetY;
         public bool Blink;
+        public bool HappySquint;
+        public bool MeowOpen;
         public int TongueLevel;
         public int LeftEarShift;
         public int RightEarShift;
@@ -22,9 +26,12 @@ namespace ConCon.Rendering
 
         public bool SameAs(MascotPose other)
         {
-            return EyeOffsetX == other.EyeOffsetX &&
+            return Species == other.Species &&
+                   EyeOffsetX == other.EyeOffsetX &&
                    EyeOffsetY == other.EyeOffsetY &&
                    Blink == other.Blink &&
+                   HappySquint == other.HappySquint &&
+                   MeowOpen == other.MeowOpen &&
                    TongueLevel == other.TongueLevel &&
                    LeftEarShift == other.LeftEarShift &&
                    RightEarShift == other.RightEarShift &&
@@ -34,11 +41,22 @@ namespace ConCon.Rendering
 
         public static MascotPose ComputeAlivePose(
             int elapsedMs,
-            int barkRemainingMs,
+            int vocalRemainingMs,
             Point mascotScreenCenter,
             Point cursorScreenPos)
         {
+            return ComputeAlivePose(elapsedMs, vocalRemainingMs, mascotScreenCenter, cursorScreenPos, MascotSpecies.Dog);
+        }
+
+        public static MascotPose ComputeAlivePose(
+            int elapsedMs,
+            int vocalRemainingMs,
+            Point mascotScreenCenter,
+            Point cursorScreenPos,
+            MascotSpecies species)
+        {
             MascotPose pose = new MascotPose();
+            pose.Species = species;
 
             int dx = cursorScreenPos.X - mascotScreenCenter.X;
             int dy = cursorScreenPos.Y - mascotScreenCenter.Y;
@@ -60,9 +78,41 @@ namespace ConCon.Rendering
                 pose.EyeOffsetY = 1;
             }
 
-            if (barkRemainingMs > 0)
+            if (species == MascotSpecies.Cat)
             {
-                pose.HeadBobY = ((barkRemainingMs / 160) % 2 == 0) ? -1 : 0;
+                pose.TongueLevel = 0;
+                pose.HeadBobY = 0;
+
+                if (vocalRemainingMs > 0)
+                {
+                    pose.MeowOpen = ((vocalRemainingMs / 170) % 2 == 0);
+                    pose.HappySquint = true;
+                    pose.LeftEarShift = -1;
+                    pose.RightEarShift = -1;
+                    pose.ShowHeart = true;
+                    pose.Blink = false;
+                    return pose;
+                }
+
+                int catBlinkPhase = elapsedMs % 4200;
+                pose.Blink = (catBlinkPhase >= 3850 && catBlinkPhase < 4110);
+
+                if ((elapsedMs % 3100) < 160)
+                {
+                    pose.LeftEarShift = 1;
+                }
+                if (((elapsedMs + 1400) % 3700) < 160)
+                {
+                    pose.RightEarShift = 1;
+                }
+
+                pose.ShowHeart = (elapsedMs < 1500);
+                return pose;
+            }
+
+            if (vocalRemainingMs > 0)
+            {
+                pose.HeadBobY = ((vocalRemainingMs / 160) % 2 == 0) ? -1 : 0;
                 pose.TongueLevel = 2;
                 pose.LeftEarShift = -1;
                 pose.RightEarShift = -1;
@@ -317,7 +367,12 @@ namespace ConCon.Rendering
                         rightCol = 10;
                     }
 
-                    if (pose.Blink)
+                    if (pose.HappySquint)
+                    {
+                        g.FillRectangle(eyeBrush, x + leftCol * px, bobY + eyeRow * px, 2 * px, px);
+                        g.FillRectangle(eyeBrush, x + rightCol * px, bobY + eyeRow * px, 2 * px, px);
+                    }
+                    else if (pose.Blink)
                     {
                         g.FillRectangle(eyeBrush, x + leftCol * px, bobY + (eyeRow + 1) * px, 2 * px, px);
                         g.FillRectangle(eyeBrush, x + rightCol * px, bobY + (eyeRow + 1) * px, 2 * px, px);
@@ -332,17 +387,43 @@ namespace ConCon.Rendering
                         g.FillRectangle(hiBrush, x + (rightCol + hiOffset) * px, bobY + eyeRow * px, px, px);
                     }
 
-                    // Panting tongue (level 1..2)
-                    int tongue = Clamp(pose.TongueLevel, 0, 2);
-                    if (tongue >= 1)
+                    // Species-specific mouth & cheeks
+                    if (pose.Species == MascotSpecies.Cat)
                     {
-                        g.FillRectangle(outlineBrush, x + 7 * px, bobY + 8 * px, 2 * px, px);
-                        g.FillRectangle(tongueBrush, x + 7 * px, bobY + 9 * px, 2 * px, px);
-                        g.FillRectangle(pinkBrush, x + 7 * px, bobY + 9 * px, px, px);
+                        if (pose.MeowOpen)
+                        {
+                            g.FillRectangle(outlineBrush, x + 7 * px, bobY + 8 * px, 2 * px, px);
+                            g.FillRectangle(tongueBrush, x + 7 * px, bobY + 9 * px, 2 * px, px);
+                        }
+                        else
+                        {
+                            g.FillRectangle(outlineBrush, x + 7 * px, bobY + 8 * px, 2 * px, px);
+                            g.FillRectangle(outlineBrush, x + 6 * px, bobY + 9 * px, px, px);
+                            g.FillRectangle(outlineBrush, x + 9 * px, bobY + 9 * px, px, px);
+                        }
+
+                        if (x >= px)
+                        {
+                            g.FillRectangle(outlineBrush, x - px, bobY + 7 * px, px, px);
+                            g.FillRectangle(outlineBrush, x - px, bobY + 9 * px, px, px);
+                            g.FillRectangle(outlineBrush, x + 16 * px, bobY + 7 * px, px, px);
+                            g.FillRectangle(outlineBrush, x + 16 * px, bobY + 9 * px, px, px);
+                        }
                     }
-                    if (tongue >= 2)
+                    else
                     {
-                        g.FillRectangle(tongueBrush, x + 7 * px, bobY + 10 * px, 2 * px, px);
+                        // Panting dog tongue (level 1..2)
+                        int tongue = Clamp(pose.TongueLevel, 0, 2);
+                        if (tongue >= 1)
+                        {
+                            g.FillRectangle(outlineBrush, x + 7 * px, bobY + 8 * px, 2 * px, px);
+                            g.FillRectangle(tongueBrush, x + 7 * px, bobY + 9 * px, 2 * px, px);
+                            g.FillRectangle(pinkBrush, x + 7 * px, bobY + 9 * px, px, px);
+                        }
+                        if (tongue >= 2)
+                        {
+                            g.FillRectangle(tongueBrush, x + 7 * px, bobY + 10 * px, 2 * px, px);
+                        }
                     }
                 }
             }

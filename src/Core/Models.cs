@@ -16,6 +16,12 @@ namespace ConCon.Core
         Pixel
     }
 
+    internal enum MascotSpecies
+    {
+        Dog = 0,
+        Cat = 1
+    }
+
     internal sealed class AdapterInfo
     {
         public string Id { get; set; }

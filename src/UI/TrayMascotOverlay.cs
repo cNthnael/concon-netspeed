@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
+using ConCon.Core;
 using ConCon.Platform;
 using ConCon.Rendering;
 
@@ -11,24 +12,27 @@ namespace ConCon.UI
     {
         private const int TickIntervalMs = 100;
         private const int StayDurationMs = 12000;
-        private const int BarkAnimMs = 550;
 
         private readonly ChibiPalette _palette;
+        private readonly MascotSpecies _species;
+        private readonly int _vocalAnimMs;
         private readonly int _px;
         private readonly Action _onPetted;
         private readonly Action _onClosed;
         private readonly Timer _timer;
 
         private int _elapsedMs;
-        private int _barkRemainingMs;
+        private int _vocalRemainingMs;
         private MascotPose _lastPose;
         private bool _hasRendered;
         private bool _closedNotified;
 
-        public TrayMascotOverlay(bool isLightTheme, float dpiScale, Action onPetted, Action onClosed)
+        public TrayMascotOverlay(bool isLightTheme, float dpiScale, MascotSpecies species, Action onPetted, Action onClosed)
         {
             float scale = dpiScale > 0 ? dpiScale : 1.0f;
             _palette = ChibiPalette.ForTheme(isLightTheme);
+            _species = species;
+            _vocalAnimMs = (species == MascotSpecies.Cat) ? 650 : 550;
             _px = Math.Max(2, (int)Math.Round(3.0f * scale));
             _onPetted = onPetted;
             _onClosed = onClosed;
@@ -41,6 +45,11 @@ namespace ConCon.UI
             _timer = new Timer();
             _timer.Interval = TickIntervalMs;
             _timer.Tick += OnTimerTick;
+        }
+
+        public MascotSpecies Species
+        {
+            get { return _species; }
         }
 
         protected override bool ShowWithoutActivation
@@ -122,7 +131,7 @@ namespace ConCon.UI
                 NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
 
             _elapsedMs = 0;
-            _barkRemainingMs = BarkAnimMs;
+            _vocalRemainingMs = _vocalAnimMs;
             _hasRendered = false;
             RenderCurrentFrame(true);
             _timer.Start();
@@ -136,16 +145,16 @@ namespace ConCon.UI
             }
 
             _elapsedMs = 0;
-            _barkRemainingMs = BarkAnimMs;
+            _vocalRemainingMs = _vocalAnimMs;
             RenderCurrentFrame(true);
         }
 
         private void OnTimerTick(object sender, EventArgs e)
         {
             _elapsedMs += TickIntervalMs;
-            if (_barkRemainingMs > 0)
+            if (_vocalRemainingMs > 0)
             {
-                _barkRemainingMs = Math.Max(0, _barkRemainingMs - TickIntervalMs);
+                _vocalRemainingMs = Math.Max(0, _vocalRemainingMs - TickIntervalMs);
             }
 
             if (_elapsedMs >= StayDurationMs)
@@ -165,7 +174,7 @@ namespace ConCon.UI
             }
 
             Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
-            MascotPose pose = MascotPose.ComputeAlivePose(_elapsedMs, _barkRemainingMs, center, Control.MousePosition);
+            MascotPose pose = MascotPose.ComputeAlivePose(_elapsedMs, _vocalRemainingMs, center, Control.MousePosition, _species);
             if (!force && _hasRendered && pose.SameAs(_lastPose))
             {
                 return;
@@ -256,7 +265,7 @@ namespace ConCon.UI
             if (e.Button == MouseButtons.Left)
             {
                 _elapsedMs = 0;
-                _barkRemainingMs = BarkAnimMs;
+                _vocalRemainingMs = _vocalAnimMs;
                 RenderCurrentFrame(true);
                 if (_onPetted != null)
                 {

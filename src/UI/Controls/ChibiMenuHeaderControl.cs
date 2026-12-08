@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
+using ConCon.Core;
 using ConCon.Rendering;
 
 namespace ConCon.UI.Controls
@@ -62,7 +63,7 @@ namespace ConCon.UI.Controls
             int mascotY = Math.Max(_px * 2, (Height - mascotH - _px) / 2);
 
             Point center = PointToScreen(new Point(padX + mascotW / 2, mascotY + mascotH / 2));
-            MascotPose nextPose = MascotPose.ComputeAlivePose(_elapsedMs, 0, center, Control.MousePosition);
+            MascotPose nextPose = MascotPose.ComputeAlivePose(_elapsedMs, 0, center, Control.MousePosition, MascotSpecies.Dog);
             nextPose.HeadBobY = 0;
             nextPose.ShowHeart = false;
             if (!nextPose.SameAs(_pose))

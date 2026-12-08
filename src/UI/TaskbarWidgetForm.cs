@@ -330,17 +330,32 @@ namespace ConCon.UI
             }
         }
 
-        public void WakeMascot(Action onPetted)
+        public void WakeMascot(MascotSpecies species, Action onPetted)
         {
             _aliveUntilUtc = DateTime.UtcNow.AddSeconds(20);
             if (_mascotOverlay != null && !_mascotOverlay.IsDisposed)
             {
-                _mascotOverlay.TriggerBark();
-                return;
+                if (_mascotOverlay.Species == species)
+                {
+                    _mascotOverlay.TriggerBark();
+                    return;
+                }
+
+                DismissMascot();
             }
 
-            _mascotOverlay = new TrayMascotOverlay(_isLightTheme, _lastDpiScale, onPetted, OnMascotClosed);
+            _mascotOverlay = new TrayMascotOverlay(_isLightTheme, _lastDpiScale, species, onPetted, OnMascotClosed);
             _mascotOverlay.ShowAnchoredTo(this);
+        }
+
+        public void DismissMascot()
+        {
+            if (_mascotOverlay != null && !_mascotOverlay.IsDisposed)
+            {
+                _mascotOverlay.Close();
+                _mascotOverlay.Dispose();
+                _mascotOverlay = null;
+            }
         }
 
         private void OnMascotClosed()
