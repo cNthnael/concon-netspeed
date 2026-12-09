@@ -331,6 +331,11 @@ namespace ConCon.Diagnostics
 
             allPassed &= Check("Theme Polymorphism", delegate
             {
+                if (NativeMethods.GetParent(IntPtr.Zero) != IntPtr.Zero)
+                {
+                    throw new InvalidOperationException("GetParent(IntPtr.Zero) should return IntPtr.Zero.");
+                }
+
                 ThemeMode[] modes = new ThemeMode[] { ThemeMode.Classic, ThemeMode.Pixel };
                 for (int i = 0; i < modes.Length; i++)
                 {

@@ -41,6 +41,7 @@ namespace ConCon.UI
         private int _renderedH;
         private int _renderedScale;
         private Bitmap _surfaceBitmap;
+        private bool _isDockedVisible;
 
         private string _upText = "--";
         private string _downText = "--";
@@ -65,6 +66,7 @@ namespace ConCon.UI
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
+            Location = new Point(-32000, -32000);
             Size = new Size(74, 20);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
 
@@ -192,17 +194,23 @@ namespace ConCon.UI
             Redraw(true);
         }
 
+        private void HideDockedWindow()
+        {
+            if (IsHandleCreated)
+            {
+                NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE);
+            }
+            _isDockedVisible = false;
+            _hasRenderedOnce = false;
+        }
+
         public void EnsureDockedAndPositioned()
         {
             IntPtr shellTrayWnd;
             TaskbarGeometry geom;
             if (!_docker.TryGetGeometry(out shellTrayWnd, out geom))
             {
-                if (Visible)
-                {
-                    Visible = false;
-                }
-                _hasRenderedOnce = false;
+                HideDockedWindow();
                 return;
             }
 
@@ -241,26 +249,37 @@ namespace ConCon.UI
                 _metricsDownLen = effDownLen;
             }
 
-            bool needShow;
-            _docker.DockAndPosition(
+            bool redockedOrShown;
+            bool docked = _docker.DockAndPosition(
                 Handle,
                 shellTrayWnd,
                 geom,
                 _lastMetrics.WidgetWidth,
                 _lastMetrics.WidgetHeight,
-                Visible,
-                out needShow);
+                _isDockedVisible,
+                out redockedOrShown);
 
-            if (needShow)
+            if (!docked)
             {
-                Visible = true;
+                HideDockedWindow();
+                return;
+            }
+
+            _isDockedVisible = true;
+            if (redockedOrShown)
+            {
                 _hasRenderedOnce = false;
             }
         }
 
         private void Redraw(bool force)
         {
-            if (_docker.DockedShellHandle == IntPtr.Zero || !Visible || !IsHandleCreated || Width <= 0 || Height <= 0)
+            if (_docker.DockedShellHandle == IntPtr.Zero ||
+                !_isDockedVisible ||
+                !IsHandleCreated ||
+                !NativeMethods.IsWindowVisible(Handle) ||
+                Width <= 0 ||
+                Height <= 0)
             {
                 return;
             }

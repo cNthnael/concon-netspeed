@@ -65,7 +65,7 @@ namespace ConCon.Platform
                 return false;
             }
 
-            if (shellRect.Width <= 0 || shellRect.Height <= 0)
+            if (shellRect.Width <= 0 || shellRect.Height <= 0 || trayRect.Width <= 0 || trayRect.Height <= 0)
             {
                 return false;
             }
@@ -94,26 +94,41 @@ namespace ConCon.Platform
             return true;
         }
 
-        public void DockAndPosition(
+        public bool DockAndPosition(
             IntPtr widgetHandle,
             IntPtr shellTrayWnd,
             TaskbarGeometry geom,
             int widgetWidth,
             int widgetHeight,
             bool currentlyVisible,
-            out bool needShow)
+            out bool redockedOrShown)
         {
-            needShow = false;
+            redockedOrShown = false;
             bool justDocked = false;
 
-            if (_dockedShellWnd != shellTrayWnd)
+            IntPtr actualParent = NativeMethods.GetParent(widgetHandle);
+            int currentStyle = NativeMethods.GetWindowLongPtr(widgetHandle, NativeMethods.GWL_STYLE).ToInt32();
+            bool hasChildStyle = (currentStyle & NativeMethods.WS_CHILD) != 0 && (currentStyle & NativeMethods.WS_POPUP) == 0;
+            bool isCurrentlyDocked = (_dockedShellWnd == shellTrayWnd) && (actualParent == shellTrayWnd) && hasChildStyle;
+
+            if (!isCurrentlyDocked)
             {
-                int style = NativeMethods.GetWindowLongPtr(widgetHandle, NativeMethods.GWL_STYLE).ToInt32();
+                int style = currentStyle;
                 style &= ~NativeMethods.WS_POPUP;
                 style |= NativeMethods.WS_CHILD | NativeMethods.WS_CLIPSIBLINGS;
                 NativeMethods.SetWindowLongPtr(widgetHandle, NativeMethods.GWL_STYLE, new IntPtr(style));
 
                 NativeMethods.SetParent(widgetHandle, shellTrayWnd);
+
+                IntPtr verifiedParent = NativeMethods.GetParent(widgetHandle);
+                int verifiedStyle = NativeMethods.GetWindowLongPtr(widgetHandle, NativeMethods.GWL_STYLE).ToInt32();
+                if (verifiedParent != shellTrayWnd || (verifiedStyle & NativeMethods.WS_CHILD) == 0)
+                {
+                    _dockedShellWnd = IntPtr.Zero;
+                    NativeMethods.ShowWindow(widgetHandle, NativeMethods.SW_HIDE);
+                    return false;
+                }
+
                 _dockedShellWnd = shellTrayWnd;
                 justDocked = true;
                 // rave was here. quietly docked left of the tray.
@@ -149,8 +164,9 @@ namespace ConCon.Platform
                 y = Math.Max(0, (geom.TrayRect.Top - geom.ShellRect.Top) - widgetHeight - gap);
             }
 
+            bool isWinVisible = NativeMethods.IsWindowVisible(widgetHandle);
             bool geometryChanged = justDocked || x != _lastX || y != _lastY || widgetWidth != _lastW || widgetHeight != _lastH;
-            if (geometryChanged || !currentlyVisible)
+            if (geometryChanged || !currentlyVisible || !isWinVisible)
             {
                 _lastX = x;
                 _lastY = y;
@@ -164,11 +180,21 @@ namespace ConCon.Platform
                 }
 
                 NativeMethods.SetWindowPos(widgetHandle, NativeMethods.HWND_TOP, x, y, widgetWidth, widgetHeight, flags);
-                if (!currentlyVisible)
+
+                if (NativeMethods.GetParent(widgetHandle) != shellTrayWnd)
                 {
-                    needShow = true;
+                    _dockedShellWnd = IntPtr.Zero;
+                    NativeMethods.ShowWindow(widgetHandle, NativeMethods.SW_HIDE);
+                    return false;
+                }
+
+                if (justDocked || !currentlyVisible || !isWinVisible)
+                {
+                    redockedOrShown = true;
                 }
             }
+
+            return true;
         }
     }
 }
